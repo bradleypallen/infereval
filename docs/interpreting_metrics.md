@@ -158,19 +158,34 @@ Filter to items probing one specific target inference. Useful when a benchmark c
 
 ## Beyond `metrics`: structure, factor effects, sensitivity (v0.4.0+)
 
-`infereval metrics` answers "how well does `M` agree with the analysts on this benchmark, this run". Three other CLI commands answer adjacent construct-validity questions; their outputs are also consumed by `infereval report`.
+`infereval metrics` answers "how well does `M` agree with the analysts on this benchmark, this run". Three other CLI commands answer adjacent construct-validity questions; `infereval report` draws on their results.
 
-### `infereval structure benchmark.json` — content-validity gate
+### `infereval structure eta.json --benchmark bench.json` — structural coherence checks
 
-Three deterministic checks on the benchmark itself (no model, no evaluation needed):
+The command runs four checks on one evaluation. Three concern the derived frame `⟨B, I_M⟩` (requirement R13 in [Construct validity](construct_validity.md)), and two of those read the model's verdicts. The fourth concerns how firmly the samples support each agreement with the analysts (the within-run part of R22). The command needs both files. The evaluation supplies the model's verdicts, the sample counts and the analyst verdicts. The benchmark supplies each item's `rsr_target`, which the evaluation file does not carry, and the checks read the role tags from the benchmark too.
 
-| Check | What it verifies | A failure means |
+| Check | What it does | An anomaly means |
 |---|---|---|
-| **Containment** | Every declared bearer appears in at least one item's `Γ` or `Δ` | An orphaned bearer — likely a carving slip; either delete it or add an item that exercises it. |
-| **RSR role consistency** | For each `rsr_target` group, the role hierarchy (base → addition → defeater) is logically consistent | Misordered roles within a target — the RSR analysis won't be interpretable. |
-| **Base-case stability** | Every `rsr_target` group contains at least one base-inference item (the `Γ` from which additions are built) | No anchor for the RSR sweep — additions and defeaters have nothing to attach to. |
+| **Containment closure** | Counts the benchmark items whose premise set and conclusion set share a bearer (`Γ ∩ Δ ≠ ∅`). These are in `I_M` by clause i of the [derived frame](concepts.md) whatever the model says, so the check reports the count and cannot fail. | Never raised. |
+| **RSR role consistency** | Applies to items that have an `rsr_target` and one of the role tags `supporter`, `defeater` or `irrelevant-addition`. The role, together with the model's verdict on the `base-inference` item for the same target, predicts a verdict, and the check compares the model's verdict on the item with it. On a *good* base, a supporter or an irrelevant addition is predicted *good* and a defeater *bad*. On a *bad* base, an irrelevant addition is predicted *bad*, and supporters and defeaters are not checked. | The model's verdict contradicts the item's declared role. For example, a declared defeater leaves the inference *good*. |
+| **Base-case stability** | Where one target has two or more `base-inference` items, checks that the model gives them all the same verdict. | The model's verdicts on the base items of one target differ, so the role predictions for that target have no anchor. |
+| **Thin-margin agreement** | Among the items where the model and the analyst consensus agree on *good* or *bad*, flags those whose [plurality margin](glossary.md) over the samples is below `--thin-margin-threshold`. At the default of 0.4 with five samples, a 3-to-2 split is flagged, and a 3-1-1 split and a 4-to-1 split pass. | The agreement rests on a thin majority of samples and could flip on a re-run. |
 
-Read it as a gate: if `structure` returns non-zero, the benchmark fails content validity (R3) and metrics from it should be reported with that caveat. `report` echoes the `structure` verdict in §3 of its output.
+The role-consistency check skips what it cannot judge: a target with no base item, a target whose base items disagree or draw *abstain*, and a role-tagged item whose own verdict is *abstain*. Both it and the base-case stability check leave out benchmark items that are missing from the evaluation. Each logs a warning for a missing item it would have used, except a role-tagged item whose target was already skipped. A check with nothing in scope says so and counts as satisfied.
+
+The command prints its report and exits 0 whether or not it finds anomalies. It exits non-zero only on an error, such as a file that cannot be loaded or an evaluation whose `benchmark_id` does not match the benchmark. So the exit code is not a gate. Read the anomalies as findings to report alongside the agreement metrics.
+
+With `-o <path>` the command also writes these results as a JSON file, and `infereval report --structure <path>` reads that file:
+
+```bash
+infereval structure eta.json --benchmark bench.json -o structure.json
+infereval report --evaluation eta.json --benchmark bench.json \
+  --claims claims.json --structure structure.json
+```
+
+The file has a `checks` list. Each check has a `name`, its counts (`items_checked`, `items_satisfying`, `rate`) and a list of `anomalies`, and each anomaly has an `item_id`, an `expected`, an `actual` and an `explanation`. The file also records `total_anomalies`, `all_satisfied`, the `thin_margin_threshold` the run used, the evaluation and benchmark ids, and the framework version. In Python, `infereval.structure.structural_report_to_dict(run_all_checks(evaluation, benchmark))` gives the same content.
+
+`report` works from the `checks` list. It counts the anomalies there itself and does not rely on the file's `total_anomalies`, so the count in its Evidence section (§4), the anomalies listed under Negative findings (§4b) and the verdict always agree. If the file's `total_anomalies` differs from that count, `report` logs a warning and uses its own count. It rejects a `--structure` file that has no `checks` list. If the claims file also sets `competing_explanations.structural_check_run` to true, any anomaly caps the summary verdict at `partially_defensible`: a verdict that would otherwise be `defensible` becomes `partially_defensible`. The cap never raises a verdict. Claims that give `not_defensible` on their own stay `not_defensible`, and the verdict's rationale then says the cap was not what set it. The same holds for the other audit caps (a single-analyst benchmark at `items_in_benchmark` scope, an unstable or undefined test-retest result, an undeclared identity criterion). The cap is applied before any downgrade for `--suppress-negatives`.
 
 ### `infereval model eta.json --benchmark β.json` — factor effects (v0.4.1)
 
@@ -182,6 +197,8 @@ The output has two parts:
 2. **Per-level coefficients** (`effects`) — log-odds of agreement at this level relative to the alphabetically-first level of the same factor (the baseline). Positive coef → higher agreement than baseline; negative → lower. The `p_value` is the per-level Wald test; the `conf_int_low`/`high` is the 95% CI on the log-odds.
 
 `pseudo_r2` (McFadden) gives a rough sense of overall fit; values above ~0.2 indicate the declared factors meaningfully predict per-sample agreement. This is the GLMM-proxy specified in R10 of the construct-validity programme.
+
+With `-o <path>` the command also writes the fit as a JSON file, and `infereval report --model-fit <path>` reads that file. `report` uses its `factor_wald` map: a factor with `p < 0.05` counts as significant in the Evidence section (§4), and a factor with `p > 0.05` is listed under Negative findings (§4b). A p-value that could not be computed is written as `null`, and `report` skips it on both counts.
 
 ### `infereval sweep` — sensitivity analysis (v0.4.2)
 
@@ -197,7 +214,7 @@ The point is **not** to pick the best parameter post-hoc — that's p-hacking. T
 
 ### `infereval report` — the construct-validity envelope (v0.5.0)
 
-Consumes the claims file plus the outputs of the four analytical commands above and emits a single Markdown report with a deterministic verdict over five tiers (`Strongly substantiated` / `Substantiated` / `Partially substantiated` / `Limited` / `Insufficient`). The verdict is a function of the claims declared (R-numbers) plus the structural and inferential evidence; it is not a free-text summary.
+Consumes the claims file plus the outputs of the four analytical commands above and emits a single Markdown report with a deterministic verdict at one of three levels (`defensible` / `partially_defensible` / `not_defensible`). The verdict is a function of the claims declared (R-numbers) plus the structural and inferential evidence; it is not a free-text summary.
 
 Two interactions to be aware of:
 

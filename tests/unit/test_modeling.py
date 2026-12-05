@@ -216,3 +216,174 @@ class TestModelingCLI:
         )
         assert result.exit_code != 0
         assert "benchmark_id" in result.output
+
+
+# ---- JSON output: `infereval model -o` → `infereval report --model-fit` ----
+
+
+class TestModelFitOutput:
+    """``infereval model -o <path>`` writes the file that ``infereval
+    report --model-fit <path>`` reads. Before this option existed no
+    command wrote that file."""
+
+    @staticmethod
+    def _fit():
+        bench, responses = _factorial_bench_with_noise()
+        eta = evaluate(
+            bench, ScriptedProvider(responses=responses),
+            config=EndorsementConfig(n_samples=2),
+        )
+        return bench, eta, fit_factor_model(eta, bench)
+
+    def test_dict_carries_factor_wald_and_effects(self) -> None:
+        import dataclasses
+
+        from infereval import __version__
+        from infereval.modeling import model_fit_to_dict
+
+        _bench, _eta, fit = self._fit()
+        data = model_fit_to_dict(fit)
+
+        assert data["framework_version"] == __version__
+        assert data["factor_wald"] == fit.factor_wald
+        assert set(data["factor_wald"]) == {"role", "para"}  # type: ignore[arg-type]
+        assert data["n_observations"] == fit.n_observations
+        assert data["notes"] == list(fit.notes)
+        # Every dataclass field is written out.
+        for field in dataclasses.fields(fit):
+            assert field.name in data
+        effects = data["effects"]
+        assert isinstance(effects, list) and len(effects) == len(fit.effects)
+        assert set(effects[0]) == {f.name for f in dataclasses.fields(fit.effects[0])}
+
+    def test_non_finite_numbers_become_null(self) -> None:
+        """JSON has no NaN or infinity. A Wald p-value that could not be
+        computed is ``nan`` on the dataclass and ``null`` in the file."""
+        import dataclasses
+        import json
+
+        from infereval.modeling import model_fit_to_dict
+
+        _bench, _eta, fit = self._fit()
+        effect = dataclasses.replace(
+            fit.effects[0],
+            z_value=float("nan"),
+            conf_int_low=float("-inf"),
+            conf_int_high=float("inf"),
+        )
+        broken = dataclasses.replace(
+            fit,
+            factor_wald={"role": float("nan"), "para": 0.5},
+            effects=(effect, *fit.effects[1:]),
+            pseudo_r2=None,
+        )
+        data = model_fit_to_dict(broken)
+        assert data["factor_wald"] == {"role": None, "para": 0.5}
+        assert data["pseudo_r2"] is None
+        first = data["effects"][0]  # type: ignore[index]
+        assert first["z_value"] is None
+        assert first["conf_int_low"] is None and first["conf_int_high"] is None
+        # Strict JSON: no NaN / Infinity tokens.
+        text = json.dumps(data, allow_nan=False)
+        assert json.loads(text) == data
+
+    def test_cli_writes_json_and_still_prints_text(self, tmp_path) -> None:
+        import json
+
+        from click.testing import CliRunner
+
+        from infereval.cli.main import cli
+
+        bench, eta, fit = self._fit()
+        bench_path = tmp_path / "bench.json"
+        bench.dump(bench_path)
+        eta_path = tmp_path / "eta.json"
+        eta.dump(eta_path)
+        out_path = tmp_path / "nested" / "model-fit.json"
+
+        result = CliRunner().invoke(cli, [
+            "model", str(eta_path), "--benchmark", str(bench_path),
+            "-o", str(out_path),
+        ])
+        assert result.exit_code == 0, result.output
+        assert "Per-factor joint Wald tests:" in result.output
+        assert f"OK: wrote {out_path}" in result.output
+
+        text = out_path.read_text(encoding="utf-8")
+        assert text.endswith("\n")
+        data = json.loads(text)
+        assert data["evaluation_id"] == eta.id
+        assert data["benchmark_id"] == bench.id
+        assert data["reference"] == "consensus"
+        assert data["factor_wald"] == pytest.approx(fit.factor_wald)
+
+    def test_cli_without_option_writes_nothing(self, tmp_path) -> None:
+        from click.testing import CliRunner
+
+        from infereval.cli.main import cli
+
+        bench, eta, _fit = self._fit()
+        bench_path = tmp_path / "bench.json"
+        bench.dump(bench_path)
+        eta_path = tmp_path / "eta.json"
+        eta.dump(eta_path)
+        before = sorted(p.name for p in tmp_path.iterdir())
+        result = CliRunner().invoke(
+            cli, ["model", str(eta_path), "--benchmark", str(bench_path)]
+        )
+        assert result.exit_code == 0, result.output
+        assert "OK: wrote" not in result.output
+        assert sorted(p.name for p in tmp_path.iterdir()) == before
+
+    def test_written_file_feeds_report(self, tmp_path) -> None:
+        """End to end: the role factor differentiates (significant), the
+        para factor does not (a negative finding)."""
+        from click.testing import CliRunner
+
+        from infereval.cli.main import cli
+        from infereval.report import ConstructValidityClaims
+
+        bench, eta, fit = self._fit()
+        assert fit.factor_wald["role"] < 0.05 < fit.factor_wald["para"]
+        bench_path = tmp_path / "bench.json"
+        bench.dump(bench_path)
+        eta_path = tmp_path / "eta.json"
+        eta.dump(eta_path)
+        fit_path = tmp_path / "model-fit.json"
+        claims_path = tmp_path / "claims.json"
+        claims_path.write_text(
+            ConstructValidityClaims.stub().model_dump_json(), encoding="utf-8"
+        )
+        report_path = tmp_path / "report.md"
+
+        runner = CliRunner()
+        result = runner.invoke(cli, [
+            "model", str(eta_path), "--benchmark", str(bench_path),
+            "-o", str(fit_path),
+        ])
+        assert result.exit_code == 0, result.output
+        result = runner.invoke(cli, [
+            "report",
+            "--evaluation", str(eta_path),
+            "--benchmark", str(bench_path),
+            "--claims", str(claims_path),
+            "--model-fit", str(fit_path),
+            "-o", str(report_path),
+        ])
+        assert result.exit_code == 0, result.output
+        md = report_path.read_text(encoding="utf-8")
+        assert "1/2 factors significant at α=0.05" in md
+        assert "Factor-effects model fit** (R7, R12): NOT SUPPLIED" not in md
+        negatives = md.split("## 4b. Negative findings")[1].split("\n## ")[0]
+        assert "para" in negatives
+
+    def test_help_names_the_output_option(self) -> None:
+        from click.testing import CliRunner
+
+        from infereval.cli.main import cli
+
+        runner = CliRunner()
+        model_help = " ".join(runner.invoke(cli, ["model", "--help"]).output.split())
+        assert "--output" in model_help
+        report_help = " ".join(runner.invoke(cli, ["report", "--help"]).output.split())
+        assert "written by `infereval model" in report_help

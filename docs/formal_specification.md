@@ -6,9 +6,9 @@ The basic definitions are stated for single-succedent implications $\langle \Gam
 
 ## 1. Preliminaries
 
-Let $V$ be a finite vocabulary of tokens and $L = V^{*}$ the set of finite token sequences. Following Hlobil and Brandom (2025), let $B$ be a non-empty set of **bearers**: the items that play implicational roles.
+Let $V$ be a finite vocabulary of tokens and $L = V^{*}$ the set of finite token sequences. Following Hlobil and Brandom (2025, Def. 61), let $B$ be a non-empty set of **bearers**: the items that play implicational roles. The pairs in $\wp(B) \times \wp(B)$ are the **candidate implications**.
 
-An **implication frame** is a pair $\langle B, I \rangle$ with $I \subseteq \wp(B) \times \wp(B)$, such that $\langle \emptyset, \emptyset \rangle \notin I$ and $\langle B, B \rangle \in I$. An element $\langle \Gamma, \Delta \rangle \in I$ is a good implication from premise set $\Gamma$ to conclusion set $\Delta$.
+An **implication frame** is a pair $\langle B, I \rangle$ with $I \subseteq \wp(B) \times \wp(B)$ (Hlobil and Brandom 2025, Def. 62). An element $\langle \Gamma, \Delta \rangle \in I$ is a good implication from premise set $\Gamma$ to conclusion set $\Delta$. Their Definition 62 places no further condition on $I$. In the paragraph that follows it, Hlobil and Brandom add two assumptions: $\langle \emptyset, \emptyset \rangle \notin I$ and $\langle B, B \rangle \in I$. This specification adopts both.
 
 A frame satisfies **Containment** when any premise set and conclusion set that share a bearer form a good implication:
 
@@ -16,7 +16,9 @@ $$
 \Gamma \cap \Delta \neq \emptyset \;\Rightarrow\; \langle \Gamma, \Delta \rangle \in I .
 $$
 
-The **range of subjunctive robustness** of an implication is the set of side-premise and side-conclusion additions under which it stays good:
+Containment is a property a frame may or may not have. It is not part of the definition of a frame.
+
+The **range of subjunctive robustness** of a candidate implication $\langle \Gamma, \Delta \rangle$, whether or not it is itself in $I$, is the set of pairs $\langle X, Y \rangle$ of added premises $X$ and added conclusions $Y$ that yield a good implication (Hlobil and Brandom 2025, Def. 63):
 
 $$
 \mathrm{RSR}(\langle \Gamma, \Delta \rangle) = \{\, \langle X, Y \rangle : \langle \Gamma \cup X,\; \Delta \cup Y \rangle \in I \,\} .
@@ -70,9 +72,9 @@ By stipulation, $\langle \emptyset, \emptyset \rangle \notin I_M$.
 *In code:* `infereval.frame.DerivedFrame.contains`; `Implication.intersects` (clause 1), `Implication.is_empty_empty`.
 
 !!! note "Implementation"
-    Clause 1 is implemented as $\Gamma \cap \Delta \neq \emptyset$, which is $\psi \in \Gamma$ when $\Delta = \{\psi\}$ and generalizes it to any conclusion set. An implication with no recorded endorsement fails clause 2 (there is no evidence of endorsement), so it is in $I_M$ only by clause 1. The frame is lazy: membership is decided per query.
+    Clause 1 (clause i in [Concepts](concepts.md) and in the code) is implemented as $\Gamma \cap \Delta \neq \emptyset$, which is $\psi \in \Gamma$ when $\Delta = \{\psi\}$ and generalizes it to any conclusion set. In this general form, clause 1 puts $\langle B, B \rangle$ in $I_M$ whenever $B$ is non-empty. (§1 requires a non-empty $B$, and the code enforces it: `DerivedFrame` refuses an empty bearer set, and a benchmark must declare at least one bearer.) So $I_M$ meets both assumptions of §1: the stipulation above gives the first, and clause 1 gives the second. The single-succedent statement of Definition 3 says nothing about $\langle B, B \rangle$ when $B$ has more than one bearer, because $B$ is then not of the form $\{\psi\}$. An implication with no recorded endorsement fails clause 2 (there is no evidence of endorsement), so it is in $I_M$ only by clause 1. The frame is lazy: membership is decided per query.
 
-**Remark 1 (Containment by construction).** By clause 1 of Definition 3, $\langle B, I_M \rangle$ satisfies Containment. *In code:* `DerivedFrame.satisfies_containment`.
+**Remark 1 (Containment by construction).** By clause 1 of Definition 3, read as $\Gamma \cap \Delta \neq \emptyset$ (see the note above), $\langle B, I_M \rangle$ satisfies Containment. *In code:* `DerivedFrame.satisfies_containment`.
 
 **Example (Stop signs).** Let $B = \{sa, ra, n, nr, ba\}$ with δ(sa) = "a is a stop sign", δ(ra) = "a is red", δ(n) = "it is nighttime", δ(nr) = "a is not made with reflective material" and δ(ba) = "a has been painted blue". Simonelli's dialogue with GPT-4.1 gives:
 

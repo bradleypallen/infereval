@@ -125,7 +125,11 @@ def _build_decomposition_cells(
     "structure_path",
     type=click.Path(exists=True, dir_okay=False, path_type=Path),
     default=None,
-    help="Optional: structural-coherence report JSON from `infereval structure`.",
+    help=(
+        "Optional: structural-coherence report JSON, written by "
+        "`infereval structure <eta.json> --benchmark <benchmark.json> "
+        "-o <path>`."
+    ),
 )
 @click.option(
     "--sweep",
@@ -139,7 +143,11 @@ def _build_decomposition_cells(
     "model_fit_path",
     type=click.Path(exists=True, dir_okay=False, path_type=Path),
     default=None,
-    help="Optional: factor-effects model fit JSON from `infereval model`.",
+    help=(
+        "Optional: factor-effects model fit JSON, written by "
+        "`infereval model <eta.json> --benchmark <benchmark.json> "
+        "-o <path>`."
+    ),
 )
 @click.option(
     "--retest",
@@ -250,6 +258,22 @@ def report_cmd(
         click.echo(f"ERROR: could not parse claims file: {exc}", err=True)
         sys.exit(2)
 
+    structure_report = _load_optional_json(structure_path)
+    if structure_report is not None and not (
+        isinstance(structure_report, dict)
+        and isinstance(structure_report.get("checks"), list)
+    ):
+        # Without a `checks` list the renderer can count no anomalies,
+        # list none in §4b, and apply no audit cap — the file would read
+        # as a clean structural pass. Refuse it instead.
+        click.echo(
+            f"ERROR: --structure file {structure_path} has no `checks` list. "
+            "Write it with `infereval structure <eta.json> --benchmark "
+            "<benchmark.json> -o <path>`.",
+            err=True,
+        )
+        sys.exit(2)
+
     decomposition_cells: list[dict[str, object]] | None = None
     if tags or rsr_targets:
         decomposition_cells = _build_decomposition_cells(
@@ -260,7 +284,7 @@ def report_cmd(
         evaluation=evaluation,
         benchmark=benchmark,
         claims=claims,
-        structure_report=_load_optional_json(structure_path),
+        structure_report=structure_report,
         sweep_summary=_load_optional_json(sweep_path),
         model_fit=_load_optional_json(model_fit_path),
         retest_result=_load_optional_json(retest_path),
@@ -274,7 +298,12 @@ def report_cmd(
         output.parent.mkdir(parents=True, exist_ok=True)
         output.write_text(markdown, encoding="utf-8")
         click.echo(f"OK: wrote {output}")
-    log.info("report.cli.done evaluation=%s benchmark=%s", evaluation_path, benchmark_path)
+    log.info(
+        "report.cli.done evaluation=%s benchmark=%s structure=%s sweep=%s "
+        "model_fit=%s retest=%s",
+        evaluation_path, benchmark_path, structure_path, sweep_path,
+        model_fit_path, retest_path,
+    )
 
 
 def _load_optional_json(path: Path | None) -> dict[str, object] | None:

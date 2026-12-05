@@ -1,13 +1,15 @@
-"""``infereval model <eta.json> --benchmark <bench.json>``.
+"""``infereval model <eta.json> --benchmark <bench.json> [-o <out.json>]``.
 
 CLI front-end for :mod:`infereval.modeling`. Fits a factor-effects
 logistic regression of agreement on declared factor levels and prints
-the coefficient table + per-factor joint Wald tests. Phase 2.2 of the
-construct-validity infrastructure (R7, R12).
+the coefficient table + per-factor joint Wald tests. With ``-o`` it also
+writes the fit as JSON — the file ``infereval report --model-fit``
+reads. Phase 2.2 of the construct-validity infrastructure (R7, R12).
 """
 
 from __future__ import annotations
 
+import json
 import logging
 import math
 import sys
@@ -17,7 +19,7 @@ import click
 
 from infereval.benchmark import Benchmark
 from infereval.evaluation import Evaluation
-from infereval.modeling import ModelingError, fit_factor_model
+from infereval.modeling import ModelingError, fit_factor_model, model_fit_to_dict
 
 log = logging.getLogger(__name__)
 
@@ -67,16 +69,36 @@ def _fmt_coef(x: float) -> str:
     "the analyst-panel majority (abstain on tie); 'analyst:<id>' uses "
     "a single analyst column.",
 )
+@click.option(
+    "-o",
+    "--output",
+    "output_path",
+    type=click.Path(dir_okay=False, path_type=Path),
+    default=None,
+    help=(
+        "Optional path to persist the model fit as JSON. The report "
+        "renderer (`infereval report --model-fit`) consumes this artifact "
+        "to count significant factors in section 4 and list "
+        "non-significant ones in section 4b."
+    ),
+)
 def model_cmd(
     evaluation_path: Path,
     benchmark_path: Path,
     reference: str,
+    output_path: Path | None,
 ) -> None:
-    """Fit the factor-effects model and print the report."""
+    """Fit the factor-effects model and print the report.
+
+    With ``-o``, also write the fit as JSON for ``infereval report
+    --model-fit``.
+    """
     log.info(
-        "model.cli.start evaluation=%s benchmark=%s",
+        "model.cli.start evaluation=%s benchmark=%s reference=%s output=%s",
         evaluation_path,
         benchmark_path,
+        reference,
+        output_path,
     )
 
     try:
@@ -104,6 +126,30 @@ def model_cmd(
     except ModelingError as exc:
         click.echo(f"ERROR: {exc}", err=True)
         sys.exit(2)
+
+    log.info(
+        "model.cli.fit n_obs=%d n_items=%d n_dropped_abstain=%d pseudo_r2=%r "
+        "factor_wald=%r",
+        fit.n_observations,
+        fit.n_items,
+        fit.n_dropped_abstain,
+        fit.pseudo_r2,
+        fit.factor_wald,
+    )
+
+    if output_path is not None:
+        payload: dict[str, object] = {
+            "evaluation_id": evaluation.id,
+            "benchmark_id": benchmark.id,
+            "reference": reference,
+            **model_fit_to_dict(fit),
+        }
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        output_path.write_text(
+            json.dumps(payload, indent=2, allow_nan=False) + "\n",
+            encoding="utf-8",
+        )
+        log.info("model.cli.wrote output=%s", output_path)
 
     click.echo("factor-effects model of agreement")
     click.echo("=================================")
@@ -152,4 +198,7 @@ def model_cmd(
     click.echo("Methodology:")
     for note in fit.notes:
         click.echo(f"  {note}")
+    if output_path is not None:
+        click.echo("")
+        click.echo(f"OK: wrote {output_path}")
     log.info("model.cli.done n_obs=%d pseudo_r2=%r", fit.n_observations, fit.pseudo_r2)

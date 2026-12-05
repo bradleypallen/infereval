@@ -1,12 +1,16 @@
-"""``infereval structure <eta.json> --benchmark <bench.json>``.
+"""``infereval structure <eta.json> --benchmark <bench.json> [-o <out.json>]``.
 
-CLI front-end for :mod:`infereval.structure`. Runs the three structural
-coherence checks against a derived ⟨B, I_M⟩ and prints a human-readable
-report. Phase 2.1 of the construct-validity infrastructure (R13).
+CLI front-end for :mod:`infereval.structure`. Runs the four structural
+coherence checks (containment closure, RSR role consistency, base-case
+stability, thin-margin agreement) against a derived ⟨B, I_M⟩ and prints
+a human-readable report. With ``-o`` it also writes the report as JSON —
+the file ``infereval report --structure`` reads. Phase 2.1 of the
+construct-validity infrastructure (R13), plus the within-run part of R22.
 """
 
 from __future__ import annotations
 
+import json
 import logging
 import sys
 import textwrap
@@ -20,6 +24,7 @@ from infereval.structure import (
     DEFAULT_THIN_MARGIN_THRESHOLD,
     StructuralCheck,
     run_all_checks,
+    structural_report_to_dict,
 )
 
 log = logging.getLogger(__name__)
@@ -48,8 +53,9 @@ def _format_rate(check: StructuralCheck) -> str:
     type=click.Path(exists=True, dir_okay=False, path_type=Path),
     required=True,
     help="Path to the source benchmark JSON. Required because the "
-    "structural checks need per-item rsr_target / role-tag metadata "
-    "that isn't propagated into the evaluation file.",
+    "structural checks need each item's rsr_target, which the evaluation "
+    "file does not carry (role tags are copied into the evaluation file; "
+    "the checks read them from the benchmark).",
 )
 @click.option(
     "--thin-margin-threshold",
@@ -57,22 +63,45 @@ def _format_rate(check: StructuralCheck) -> str:
     default=DEFAULT_THIN_MARGIN_THRESHOLD,
     show_default=True,
     help=(
-        "Plurality-margin cutoff below which model-vs-analyst agreements "
-        "are flagged as thin (could flip on a re-run). Catches 3/5 "
-        "agreements at the default 0.4; raise to be stricter, lower to "
-        "be more permissive."
+        "Plurality-margin cutoff: model-vs-analyst agreements whose "
+        "margin is strictly below it are flagged as thin (could flip on "
+        "a re-run). At the default 0.4 with five samples, a 3-to-2 split "
+        "(margin 0.2) is flagged; a 3-1-1 split (margin exactly 0.4) and "
+        "a 4-to-1 split (margin 0.6) pass. Raise to be stricter, lower "
+        "to be more permissive."
+    ),
+)
+@click.option(
+    "-o",
+    "--output",
+    "output_path",
+    type=click.Path(dir_okay=False, path_type=Path),
+    default=None,
+    help=(
+        "Optional path to persist the structural report as JSON. The "
+        "report renderer (`infereval report --structure`) consumes this "
+        "artifact to count anomalies in section 4, list them in section "
+        "4b, and apply the structural audit cap to the verdict."
     ),
 )
 def structure_cmd(
     evaluation_path: Path,
     benchmark_path: Path,
     thin_margin_threshold: float,
+    output_path: Path | None,
 ) -> None:
-    """Run the three Phase 2.1 structural coherence checks and print the report."""
+    """Run the four structural coherence checks and print the report.
+
+    With ``-o``, also write the report as JSON for ``infereval report
+    --structure``.
+    """
     log.info(
-        "structure.cli.start evaluation=%s benchmark=%s",
+        "structure.cli.start evaluation=%s benchmark=%s "
+        "thin_margin_threshold=%s output=%s",
         evaluation_path,
         benchmark_path,
+        thin_margin_threshold,
+        output_path,
     )
 
     try:
@@ -98,6 +127,24 @@ def structure_cmd(
     report = run_all_checks(
         evaluation, benchmark, thin_margin_threshold=thin_margin_threshold
     )
+    for check in report.checks:
+        log.info(
+            "structure.cli.check name=%s items_checked=%d items_satisfying=%d "
+            "anomalies=%d anomaly_item_ids=%s",
+            check.name,
+            check.items_checked,
+            check.items_satisfying,
+            len(check.anomalies),
+            [a.item_id for a in check.anomalies],
+        )
+
+    if output_path is not None:
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        output_path.write_text(
+            json.dumps(structural_report_to_dict(report), indent=2) + "\n",
+            encoding="utf-8",
+        )
+        log.info("structure.cli.wrote output=%s", output_path)
 
     click.echo("structural coherence report")
     click.echo("===========================")
@@ -205,4 +252,12 @@ def structure_cmd(
             f"Structural anomalies: {report.total_anomalies} flagged. "
             "Review the lines above."
         )
-    log.info("structure.cli.done anomalies=%d", report.total_anomalies)
+    if output_path is not None:
+        click.echo("")
+        click.echo(f"OK: wrote {output_path}")
+    log.info(
+        "structure.cli.done evaluation_id=%s benchmark_id=%s anomalies=%d",
+        report.evaluation_id,
+        report.benchmark_id,
+        report.total_anomalies,
+    )
