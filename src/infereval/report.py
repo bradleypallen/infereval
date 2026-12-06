@@ -27,6 +27,7 @@ controllable, and viewable as a rendered page.
 from __future__ import annotations
 
 import json
+import logging
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Literal
@@ -36,6 +37,8 @@ from pydantic import BaseModel, ConfigDict, Field
 if TYPE_CHECKING:
     from .benchmark import Benchmark
     from .evaluation import Evaluation
+
+log = logging.getLogger(__name__)
 
 
 # ---- Claims schema --------------------------------------------------------
@@ -326,6 +329,32 @@ class NegativeFinding:
     """One-line description rendered in the Negative findings section."""
 
 
+def _count_structural_anomalies(structure_report: dict[str, object]) -> int | None:
+    """Count the anomalies across a structure report's ``checks`` list.
+
+    The count is computed from ``checks`` — the list that
+    :func:`collect_negative_findings` and the structural audit cap in
+    :func:`compute_verdict` also read — and not taken from the file's
+    own ``total_anomalies`` key. One source keeps the Evidence line
+    (§4), the Negative findings list (§4b) and the verdict in step,
+    whatever the key says and whether or not it is present.
+
+    Returns ``None`` when the report has no ``checks`` list at all, so
+    a malformed file is not rendered as "0 anomalies".
+    """
+    checks_obj = structure_report.get("checks")
+    if not isinstance(checks_obj, list):
+        return None
+    total = 0
+    for check in checks_obj:
+        if not isinstance(check, dict):
+            continue
+        anomalies = check.get("anomalies", ())
+        if isinstance(anomalies, (list, tuple)):
+            total += len(anomalies)
+    return total
+
+
 def collect_negative_findings(
     *,
     structure_report: dict[str, object] | None = None,
@@ -553,10 +582,22 @@ def compute_verdict(
       in-principle claims are being made) AND the benchmark supports
       an inter-analyst baseline when one is required by the scope.
     - "not_defensible" iff *more than half* of the required checks
-      are missing.
+      are missing, or the carving claim is not explicit at a scope that
+      needs it (R19 unaddressed). Audit findings do not enter this
+      clause: see "Audit caps are ceilings" below.
     - "partially_defensible" otherwise — including the "ran but didn't
       pass" cases (structural anomalies present, single-analyst benchmark
       with ``items_in_benchmark`` scope).
+
+    Audit caps are ceilings. Each cap below (and the R22 retest and
+    identity-criterion caps in the body) can lower a verdict that would
+    otherwise be ``defensible`` to ``partially_defensible``. None of
+    them lifts a verdict: claims that give ``not_defensible`` on their
+    own stay ``not_defensible`` whatever the audited artifacts show,
+    and the rationale then says that the cap was not what set the
+    verdict. (Before this was fixed, a failed audit turned
+    ``not_defensible`` into ``partially_defensible`` — an artifact
+    showing a check did *not* pass raised the verdict.)
 
     Audit caps (added in v0.5.3 from external review):
 
@@ -616,15 +657,7 @@ def compute_verdict(
         structure_report is not None
         and getattr(ce, "structural_check_run", False)
     ):
-        checks_obj = structure_report.get("checks") or []
-        checks_iter = checks_obj if isinstance(checks_obj, list) else []
-        total_anomalies = 0
-        for check in checks_iter:
-            if not isinstance(check, dict):
-                continue
-            anomalies = check.get("anomalies", ())
-            if isinstance(anomalies, (list, tuple)):
-                total_anomalies += len(anomalies)
+        total_anomalies = _count_structural_anomalies(structure_report) or 0
         if total_anomalies > 0:
             structural_failed = True
             rationale.append(
@@ -816,7 +849,18 @@ def compute_verdict(
             one_liner=one_liner,
             rationale=rationale,
         )
-    if (len(missing) > len(required) / 2 or not carving_ok) and audit_passes:
+    # The audit caps are ceilings: they keep a verdict from reaching
+    # `defensible` (the branch above) and never lift one. So this branch
+    # is decided by the claims alone and does NOT consult `audit_passes`.
+    if len(missing) > len(required) / 2 or not carving_ok:
+        if not audit_passes:
+            rationale.append(
+                "The audit cap(s) above set a ceiling of partially_defensible "
+                "and do not lift a verdict. The claims alone already give "
+                "not_defensible (more than half of the required checks "
+                "missing, or R19 unaddressed), so the verdict stays "
+                "not_defensible."
+            )
         return ReportVerdict(
             label="not_defensible",
             one_liner=(
@@ -1073,11 +1117,34 @@ def render_markdown(
     lines.append("")
 
     if structure_report is not None:
-        total_anomalies = structure_report.get("total_anomalies", 0)
-        lines.append(
-            f"- **Structural coherence checks** (R13): "
-            f"{total_anomalies} anomalies flagged across the bundled checks."
-        )
+        # Count from `checks` (the list §4b and the audit cap read), not
+        # from the file's own `total_anomalies` key.
+        total_anomalies = _count_structural_anomalies(structure_report)
+        declared_total = structure_report.get("total_anomalies")
+        if total_anomalies is None:
+            log.warning(
+                "report.structure.no_checks_list declared_total_anomalies=%r "
+                "— the supplied structure report has no `checks` list",
+                declared_total,
+            )
+            lines.append(
+                "- **Structural coherence checks** (R13): SUPPLIED, but the "
+                "file has no `checks` list, so no anomalies could be counted "
+                "or listed. Write the file with `infereval structure "
+                "<eta.json> --benchmark <benchmark.json> -o <path>`."
+            )
+        else:
+            if declared_total is not None and declared_total != total_anomalies:
+                log.warning(
+                    "report.structure.total_anomalies_mismatch declared=%r "
+                    "counted_from_checks=%d — using the count from `checks`",
+                    declared_total,
+                    total_anomalies,
+                )
+            lines.append(
+                f"- **Structural coherence checks** (R13): "
+                f"{total_anomalies} anomalies flagged across the bundled checks."
+            )
     else:
         lines.append("- **Structural coherence checks** (R13): NOT SUPPLIED.")
 

@@ -71,17 +71,19 @@ class TestContainmentAllArities:
         assert not frame.contains(Implication.of(["a"], ["b", "c"]))  # no overlap, unendorsed
 
     def test_empty_empty_still_excluded(self) -> None:
-        frame = DerivedFrame.from_endorsements({}, {})
+        # B is non-empty (formal specification §1); ⟨∅, ∅⟩ is excluded
+        # by stipulation whatever B is.
+        frame = DerivedFrame.from_endorsements({"a": _bearer("a")}, {})
         assert not frame.contains(Implication.of([], []))
 
     def test_containment_invariant_holds(self) -> None:
-        frame = DerivedFrame.from_endorsements({}, {})
+        frame = DerivedFrame.from_endorsements({"a": _bearer("a")}, {})
         assert frame.satisfies_containment() is True
 
 
 class TestCutSeam:
     def test_derive_closure_is_deferred(self) -> None:
-        frame = DerivedFrame.from_endorsements({}, {})
+        frame = DerivedFrame.from_endorsements({"a": _bearer("a")}, {})
         with pytest.raises(NotImplementedError, match="deferred"):
             derive_closure(frame)
 

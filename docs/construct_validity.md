@@ -311,18 +311,20 @@ Reports coverage, κ_C, κ_F, κ_F*, plus Politis-Romano subsampling CIs on κ_C
 
 ```bash
 infereval structure out/myexpt-eta-A.json \
-  --benchmark path/to/benchmark.json
+  --benchmark path/to/benchmark.json \
+  -o out/structure-report.json
 ```
 
-Four checks fire: containment closure, RSR role consistency, base-case stability, and thin-margin agreement (the within-run R22 companion — flags items where the model agrees with analyst consensus but the agreement is supported by a thin majority over the sampled verdicts and could flip on a re-run). `--thin-margin-threshold` defaults to 0.4 (catches 3/5 agreements; let 4/5 through as confident). If your scope is `items_in_benchmark` or higher, you must run this check before the report verdict can be defensible.
+Four checks fire: containment closure, RSR role consistency, base-case stability, and thin-margin agreement (the within-run R22 companion — flags items where the model agrees with analyst consensus but the agreement is supported by a thin majority over the sampled verdicts and could flip on a re-run). `--thin-margin-threshold` defaults to 0.4, and an agreement is flagged when its plurality margin is strictly below the threshold: with five samples, a 3-to-2 split (margin 0.2) is flagged, and a 3-1-1 split (margin exactly 0.4) and a 4-to-1 split (margin 0.6) pass. The command prints its report; `-o` also writes it as JSON, which is the file `infereval report --structure` reads in Phase 6. If your scope is `items_in_benchmark` or higher, you must run this check before the report verdict can be defensible.
 
 **3.3 Factor-effects model — `infereval model` (R7, R12).**
 
 ```bash
-infereval model out/myexpt-eta-A.json --benchmark path/to/benchmark.json
+infereval model out/myexpt-eta-A.json --benchmark path/to/benchmark.json \
+  -o out/model-fit.json
 ```
 
-Fits a fixed-effects logistic regression of agreement on the declared factor levels with item-clustered standard errors. Per-factor joint Wald tests + per-level coefficients. Read the per-factor row to tell whether the design factor explains significant variance in agreement.
+Fits a fixed-effects logistic regression of agreement on the declared factor levels with item-clustered standard errors. Per-factor joint Wald tests + per-level coefficients. Read the per-factor row to tell whether the design factor explains significant variance in agreement. The command prints its tables; `-o` also writes the fit as JSON, which is the file `infereval report --model-fit` reads in Phase 6.
 
 **3.4 Sensitivity sweep — `infereval sweep` (R11).**
 
@@ -496,7 +498,8 @@ infereval retest out/eta-A.json out/eta-B.json \
 # Phase 3: analytical checks
 infereval metrics out/eta-A.json --benchmark benchmark.json \
   --ci --weight-by-margin
-infereval structure out/eta-A.json --benchmark benchmark.json
+infereval structure out/eta-A.json --benchmark benchmark.json \
+  -o out/structure.json
 infereval model out/eta-A.json --benchmark benchmark.json -o out/model-fit.json
 infereval sweep benchmark.json \
   --provider openai --model gpt-5.5 \

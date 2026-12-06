@@ -10,6 +10,10 @@ Membership in the derived frame:
 
 with :math:`\\langle \\emptyset, \\emptyset \\rangle \\notin I_M` by stipulation.
 
+The bearer set :math:`B` is non-empty, as the formal specification (§1)
+requires; :class:`DerivedFrame` refuses an empty one. With at least one
+bearer, clause (i) puts :math:`\\langle B, B \\rangle` in :math:`I_M`.
+
 The frame is *lazy*: it stores the queried endorsements only, and answers
 membership questions via the iff above. The full :math:`I_M` over
 :math:`\\wp(B) \\times \\wp(B)` is unbounded and never materialized.
@@ -35,7 +39,8 @@ class DerivedFrame:
     Attributes
     ----------
     bearers
-        Read-only mapping ``id -> Bearer`` representing :math:`B`.
+        Read-only mapping ``id -> Bearer`` representing :math:`B`. Must be
+        non-empty; an empty mapping raises :class:`ValueError`.
     endorsements
         Read-only mapping from each *queried* :class:`Implication` to the
         verdict :math:`E_M` returned. Implications not in this mapping are
@@ -45,6 +50,16 @@ class DerivedFrame:
 
     bearers: Mapping[str, Bearer]
     endorsements: Mapping[Implication, Verdict]
+
+    def __post_init__(self) -> None:
+        # The formal specification (§1) takes B to be a non-empty set of
+        # bearers. Checked here, not only in `from_endorsements`, so that
+        # direct construction cannot build a frame over an empty B either.
+        if not self.bearers:
+            raise ValueError(
+                "The bearer set B must be non-empty (formal specification §1): "
+                "a derived frame needs at least one bearer."
+            )
 
     @classmethod
     def from_endorsements(
@@ -57,8 +72,15 @@ class DerivedFrame:
         Raises
         ------
         ValueError
-            If any implication references a bearer id not present in ``bearers``.
+            If ``bearers`` is empty (the specification requires a non-empty
+            :math:`B`), or if any implication references a bearer id not
+            present in ``bearers``.
         """
+        if not bearers:
+            raise ValueError(
+                "The bearer set B must be non-empty (formal specification §1): "
+                "a derived frame needs at least one bearer."
+            )
         bearer_ids = set(bearers)
         for imp in endorsements:
             unknown = (imp.premises | imp.conclusions) - bearer_ids

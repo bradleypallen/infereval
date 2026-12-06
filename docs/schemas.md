@@ -50,7 +50,7 @@ bearers, an analyst panel, and items. See the
 | `title` | `str \| null` | optional | Human-readable title. |
 | `domain` | `str \| null` | optional | Domain of discourse (e.g. `"clinical reasoning"`). |
 | `description` | `str \| null` | optional | One-line description. |
-| `bearers` | `dict[str, BearerModel]` | ✓ | The bearer set `B` keyed by id. |
+| `bearers` | `dict[str, BearerModel]` (min 1) | ✓ | The bearer set `B` keyed by id. Non-empty, as the [formal specification](formal_specification.md) requires (`minProperties: 1` in the schema). |
 | `analysts` | `list[AnalystModel]` (min 1) | ✓ | The analyst panel `{a_1, …, a_m}`. |
 | `context_builders` | `ContextBuilders` | optional | `ctx_Γ` / `ctx_Δ`; defaults to "and"-conjunction / "or"-disjunction templates. |
 | `verification_prompt` | `VerificationPromptOverride \| null` | optional | Benchmark-level override of the framework's default verification prompt (`support` question form only). |

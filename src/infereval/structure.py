@@ -14,7 +14,7 @@ the others have to be *checked against the evaluation outcome*. This
 module implements those checks as first-class operations so that
 aggregate agreement statistics aren't conflated with structural mastery.
 
-Three checks ship in this module:
+Four checks ship in this module:
 
 - :func:`containment_closure_check` — sanity check that all
   self-implications (items where ``Γ ∩ Δ ≠ ∅``) are in ``I_M`` by
@@ -26,11 +26,19 @@ Three checks ship in this module:
 - :func:`base_case_stability_check` — when an ``rsr_target`` has
   multiple base-inference items, the model should give the same verdict
   on all of them.
+- :func:`thin_margin_agreement_check` (v0.6.0) — among the items where
+  the model agrees with the analyst consensus on ``good`` / ``bad``,
+  flag those whose plurality margin over the sampled verdicts is below
+  a threshold. The within-run companion to the across-run test-retest
+  comparison (R22).
 
 Each check returns a :class:`StructuralCheck` dataclass with a count of
 items checked, items satisfying the property, a list of anomalies, and
 a derived rate. :func:`run_all_checks` returns a
-:class:`StructuralReport` bundling the three.
+:class:`StructuralReport` bundling the four, and
+:func:`structural_report_to_dict` renders that report as the JSON-friendly
+dict that ``infereval structure -o`` writes and ``infereval report
+--structure`` reads.
 """
 
 from __future__ import annotations
@@ -40,6 +48,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
+from . import __version__
 from .types import Verdict
 
 log = logging.getLogger(__name__)
@@ -116,6 +125,11 @@ class StructuralReport:
     evaluation_id: str
     benchmark_id: str
     checks: tuple[StructuralCheck, ...] = field(default_factory=tuple)
+    thin_margin_threshold: float | None = None
+    """Plurality-margin cutoff the thin-margin check ran with. Recorded
+    so a saved report says which threshold produced its (possibly
+    empty) list of thin agreements; ``None`` on reports built by hand
+    without the thin-margin check."""
 
     @property
     def all_satisfied(self) -> bool:
@@ -130,7 +144,7 @@ class StructuralReport:
         return sum(len(c.anomalies) for c in self.checks)
 
 
-# ---- The three checks ------------------------------------------------------
+# ---- The checks ------------------------------------------------------------
 
 
 def containment_closure_check(
@@ -393,8 +407,10 @@ def base_case_stability_check(
 #: Default plurality-margin cutoff below which a model-vs-analyst agreement
 #: is considered "thin" — i.e. the agreement could plausibly flip on a
 #: re-run because the model's sample distribution was not decisive.
-#: ``0.4`` catches ``3/5`` agreements (margin ``0.2`` over the runner-up)
-#: as thin while letting ``4/5`` (margin ``0.6``) through as confident.
+#: The comparison is strict (``margin < threshold``). With five samples
+#: at ``0.4``, a 3-to-2 split (margin ``0.2``) is flagged as thin; a
+#: 3-1-1 split has margin exactly ``0.4`` and passes, as does a 4-to-1
+#: split (margin ``0.6``).
 DEFAULT_THIN_MARGIN_THRESHOLD: float = 0.4
 
 
@@ -497,7 +513,47 @@ def run_all_checks(
                 evaluation, benchmark, threshold=thin_margin_threshold
             ),
         ),
+        thin_margin_threshold=thin_margin_threshold,
     )
+
+
+def structural_report_to_dict(report: StructuralReport) -> dict[str, object]:
+    """Render :class:`StructuralReport` as a JSON-friendly dict.
+
+    Stable shape — written by ``infereval structure -o <path>`` and read
+    by ``infereval report --structure <path>``. The report renderer uses
+    the ``checks`` list: each check's ``name`` and ``anomalies``, and each
+    anomaly's ``item_id`` and ``explanation``. The derived values
+    ``total_anomalies``, ``all_satisfied`` and each check's ``rate`` are
+    properties on the dataclasses (so :func:`dataclasses.asdict` omits
+    them); they are written out here for readers of the file.
+    """
+    return {
+        "framework_version": __version__,
+        "evaluation_id": report.evaluation_id,
+        "benchmark_id": report.benchmark_id,
+        "thin_margin_threshold": report.thin_margin_threshold,
+        "all_satisfied": report.all_satisfied,
+        "total_anomalies": report.total_anomalies,
+        "checks": [
+            {
+                "name": check.name,
+                "items_checked": check.items_checked,
+                "items_satisfying": check.items_satisfying,
+                "rate": check.rate,
+                "anomalies": [
+                    {
+                        "item_id": a.item_id,
+                        "expected": a.expected,
+                        "actual": a.actual,
+                        "explanation": a.explanation,
+                    }
+                    for a in check.anomalies
+                ],
+            }
+            for check in report.checks
+        ],
+    }
 
 
 __all__ = [
@@ -509,5 +565,6 @@ __all__ = [
     "containment_closure_check",
     "rsr_role_consistency_check",
     "run_all_checks",
+    "structural_report_to_dict",
     "thin_margin_agreement_check",
 ]
