@@ -82,7 +82,7 @@ Once you have `E_M`, the derived **implication frame** for `M` is the pair `⟨B
 
 Two things to notice:
 
-- **Containment is built in.** Any implication where the premise set and conclusion set share a bearer is in `I_M` for free, regardless of what `M` says. This makes `⟨B, I_M⟩` a well-formed implication frame in the Hlobil–Brandom sense from the start.
+- **Containment is built in.** Any implication where the premise set and conclusion set share a bearer is in `I_M` for free, regardless of what `M` says. Hlobil and Brandom's definition of an implication frame (see the [formal specification](formal_specification.md)) does not require this: by the definition, any `I ⊆ ℘(B) × ℘(B)` gives a frame. After the definition they add two assumptions, `⟨∅, ∅⟩ ∉ I` and `⟨B, B⟩ ∈ I`. `I_M` meets both: the first by the stipulation above, the second by clause i, as long as `B` has at least one bearer.
 - **The frame is lazy.** The full `I_M ⊆ ℘(B) × ℘(B)` is exponential in `|B|` and the framework never materializes it. The `DerivedFrame` class lets you query membership for any particular `⟨Γ, Δ⟩` via the iff above.
 
 `⟨B, I_M⟩` is the formal object the methodology builds. It's the analyst's window into `M`'s inferential behavior, in a form the Hlobil–Brandom machinery can act on.

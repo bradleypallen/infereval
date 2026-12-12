@@ -143,7 +143,7 @@ The construct-validity programme addresses the R1–R22 requirements catalogued 
 
 | Command | Release | What it does |
 |---|---|---|
-| `infereval structure` | 0.4.0 | Three deterministic checks on the benchmark — Containment, RSR role consistency, base-case stability. Content-validity gate. |
+| `infereval structure` | 0.4.0 | Structural-coherence checks on one evaluation (takes `eta.json` and `--benchmark`): containment closure, RSR role consistency, base-case stability, and (0.6.0) thin-margin agreement. Prints anomalies and writes no file; exits 0 either way (R13, R22). |
 | `infereval model` | 0.4.1 | Logistic regression of per-sample agreement on declared `factors`, item-clustered SEs, per-factor joint Wald tests + per-level coefficients. Requires `[stats]`. |
 | `infereval sweep` | 0.4.2 | Re-runs `metrics` across a swept parameter (e.g. `--vary tie_break --values abstain,good,bad`); emits a stability verdict based on κ_C range (`<0.05` stable, `<0.10` moderately sensitive, `≥0.10` substantively variable). |
 | `infereval report` | 0.5.0 | Combines claims file + the four analytical outputs into a Markdown report with a deterministic five-tier verdict. Auto-collects negative findings (0.5.1); `--suppress-negatives` downgrades the verdict one tier. v0.5.3 added verdict audit caps (structural anomalies and m<2 cap the verdict at `partially_defensible`) and `factor_kinds` valence labels on negative findings. |

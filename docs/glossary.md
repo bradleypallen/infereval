@@ -22,7 +22,7 @@ formulas, are in the [Formal specification](formal_specification.md).
 | `⟨B, I⟩` | Implication frame | (Hlobil–Brandom) | A bearer set plus an implication relation `I ⊆ ℘(B) × ℘(B)`. |
 | `⟨B, I_M⟩` | Derived implication frame | [`DerivedFrame`](api.md#infereval.frame.DerivedFrame) | The frame derived from `M`'s endorsement verdicts. Containment-closed by construction (clause i). |
 | `E_M` | Endorsement function | [`endorse()`](api.md#infereval.endorsement.endorse) | `E_M(⟨Γ, {ψ}⟩) ∈ {good, bad, abstain}`. Computed by majority vote over `n_samples` provider calls. |
-| `RSR` | Range of subjunctive robustness | (analytical) | For a target inference `⟨X, {ψ}⟩`, the side-premise extensions `Y` that preserve endorsement of `ψ` from `X`. |
+| `RSR` | Range of subjunctive robustness | (analytical) | For any pair `⟨Γ, Δ⟩` of bearer sets (a candidate implication), whether or not it is in `I`: the pairs `⟨X, Y⟩` of added premises and added conclusions with `⟨Γ ∪ X, Δ ∪ Y⟩ ∈ I` (Hlobil–Brandom Def. 63; see the [formal specification](formal_specification.md)). RSR-targeted benchmarks probe it with side-premise extensions of a target inference. |
 | `β` | Benchmark | [`Benchmark`](api.md#infereval.benchmark.Benchmark) | `{(I_1, V_1), …, (I_n, V_n)}`. Items + analyst verdicts. |
 | `η` | Evaluation | [`Evaluation`](api.md#infereval.evaluation.Evaluation) | `{(I_i, V_i, E_M(I_i))}`. |
 | `V_i = (v_{i,1}, …, v_{i,m})` | Analyst verdict tuple | `BenchmarkItem.analyst_verdicts` | Verdicts of each of the `m` analysts on item `i`. |
