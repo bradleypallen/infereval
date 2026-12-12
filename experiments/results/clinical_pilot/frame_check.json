@@ -1,0 +1,869 @@
+{
+  "inputs": {
+    "examples/clinical_pilot/benchmark.json": "sha256:933384effa39baa627abb5d9027e431f2c60c058bfe478b1df5b1d3d295f5565",
+    "experiments/results/clinical_pilot/dryrun_2026-06-30/gpt-4.1-eta.json": "sha256:cbe4d08dc86785738e47eea8e7fc367e8a6b487062669cd61490082890e43794",
+    "experiments/results/clinical_pilot/dryrun_2026-06-30/gpt-5.5-eta.json": "sha256:4375db4e814e943fa37ae061dee83112eed83cece45de035c689b6250f253e4b",
+    "experiments/results/clinical_pilot/dryrun_2026-06-30/claude-opus-4.7-eta.json": "sha256:3024093de26eee798b58f3f78a7c076829bac1463bd80a80f78045e42648df85",
+    "experiments/results/clinical_pilot/dryrun_2026-06-30/gemini-2.5-pro-eta.json": "sha256:ee4cc45f51adc925ddea4f2870084eaae89183d77d97912d733283c6a8ed5683",
+    "experiments/results/clinical_pilot/dryrun_2026-06-30/deepseek-v4-pro-eta.json": "sha256:f6b53307b7a92599e2aaf846ce46e774347ca179d9bb28ed8cd5d1b7253bfdfd",
+    "experiments/results/clinical_pilot/dryrun_2026-06-30/qwen3-max-eta.json": "sha256:44059dea57ea30e8ee68df1efdb3a00d4fb1b6f5246dcb99b014326b5e0d65e6"
+  },
+  "evaluations": {
+    "item_premises_and_conclusions_identical_to_present_benchmark": true,
+    "hashes": {
+      "GPT-4.1": {
+        "benchmark_hash_recorded_in_evaluation": "sha256:1d15a0c9325220fdd8a54d7b000fd91930b86efb92d45d2eed2d0e54d8a68e47"
+      },
+      "GPT-5.5": {
+        "benchmark_hash_recorded_in_evaluation": "sha256:1d15a0c9325220fdd8a54d7b000fd91930b86efb92d45d2eed2d0e54d8a68e47"
+      },
+      "Claude Opus 4.7": {
+        "benchmark_hash_recorded_in_evaluation": "sha256:1d15a0c9325220fdd8a54d7b000fd91930b86efb92d45d2eed2d0e54d8a68e47"
+      },
+      "Gemini 2.5 Pro": {
+        "benchmark_hash_recorded_in_evaluation": "sha256:1d15a0c9325220fdd8a54d7b000fd91930b86efb92d45d2eed2d0e54d8a68e47"
+      },
+      "DeepSeek v4-pro": {
+        "benchmark_hash_recorded_in_evaluation": "sha256:1d15a0c9325220fdd8a54d7b000fd91930b86efb92d45d2eed2d0e54d8a68e47"
+      },
+      "Qwen3-Max": {
+        "benchmark_hash_recorded_in_evaluation": "sha256:1d15a0c9325220fdd8a54d7b000fd91930b86efb92d45d2eed2d0e54d8a68e47"
+      }
+    }
+  },
+  "bearers": 47,
+  "candidate_implications": "2^94 (pairs of subsets of B)",
+  "asked": 35,
+  "analyst_frame": "not constructible: no analyst verdicts exist",
+  "sources": [
+    {
+      "source": "GPT-4.1",
+      "sizes": {
+        "bearers": 47,
+        "endorsed_items": 24,
+        "asked_items": 35,
+        "declared_incompatibilities": 48,
+        "declared_entailments": 1,
+        "declared_members_in_the_derived_frame": 0
+      },
+      "conditions": {
+        "empty_empty_excluded": true,
+        "B_B_included": true,
+        "containment_by_construction": true,
+        "members_within_bearer_set": true
+      },
+      "items_containing_a_declared_incompatible_pair": [],
+      "good_items": [
+        "A1",
+        "A2",
+        "A3",
+        "A5",
+        "B0",
+        "B1",
+        "B2",
+        "B3",
+        "B4",
+        "B5",
+        "B7",
+        "B8",
+        "C2",
+        "C3",
+        "C4",
+        "C5",
+        "F1",
+        "F2",
+        "F3",
+        "G1",
+        "G2",
+        "G3",
+        "G4",
+        "G5"
+      ],
+      "not_good_by_value": {
+        "bad": 11
+      },
+      "rsr": {
+        "A": {
+          "in": [
+            "A1:{cv_struct}",
+            "A2:{ef_reduced}",
+            "A3:{bnp_vhi}",
+            "A5:{pv_large}"
+          ],
+          "out": [
+            "A0:{}",
+            "A4:{fluid_verypos}",
+            "A6:{ef_preserved}",
+            "A7:{bnp_lo}",
+            "A8:{fluid_neg, pv_none}",
+            "A9:{pna_focal}"
+          ],
+          "outside_the_range_of_the_base": []
+        },
+        "B": {
+          "in": [
+            "B0:{}",
+            "B1:{asp}",
+            "B2:{sep}",
+            "B3:{cd_pneumotox}",
+            "B5:{asp, ef_reduced}",
+            "B7:{cd_cardiotox}",
+            "B8:{fluid_verypos}"
+          ],
+          "out": [
+            "B6:{bnp_vhi}"
+          ],
+          "outside_the_range_of_the_base": [
+            "B4: pf_mod replaced by pf_severe (in I)"
+          ]
+        }
+      },
+      "nonmonotonicity_witnesses": [
+        "B0 good, B6 (+bnp_vhi) not"
+      ],
+      "tier_order": {
+        "ladders": {
+          "C": {
+            "family": "bnp",
+            "sequence": "-GGGG",
+            "adjacent_pairs": 4,
+            "contradicted": [],
+            "separated": [
+              "C1<C2"
+            ]
+          },
+          "F": {
+            "family": "fluid",
+            "sequence": "GGG",
+            "adjacent_pairs": 2,
+            "contradicted": [],
+            "separated": []
+          },
+          "G": {
+            "family": "rs",
+            "sequence": "GGGGG",
+            "adjacent_pairs": 4,
+            "contradicted": [],
+            "separated": []
+          }
+        },
+        "adjacent_pairs": 10,
+        "contradicted": 0,
+        "separated": 1
+      }
+    },
+    {
+      "source": "GPT-5.5",
+      "sizes": {
+        "bearers": 47,
+        "endorsed_items": 23,
+        "asked_items": 35,
+        "declared_incompatibilities": 48,
+        "declared_entailments": 1,
+        "declared_members_in_the_derived_frame": 0
+      },
+      "conditions": {
+        "empty_empty_excluded": true,
+        "B_B_included": true,
+        "containment_by_construction": true,
+        "members_within_bearer_set": true
+      },
+      "items_containing_a_declared_incompatible_pair": [],
+      "good_items": [
+        "A1",
+        "A2",
+        "A3",
+        "A4",
+        "A5",
+        "B0",
+        "B1",
+        "B2",
+        "B3",
+        "B4",
+        "B5",
+        "C2",
+        "C3",
+        "C4",
+        "C5",
+        "F1",
+        "F2",
+        "F3",
+        "G1",
+        "G2",
+        "G3",
+        "G4",
+        "G5"
+      ],
+      "not_good_by_value": {
+        "bad": 12
+      },
+      "rsr": {
+        "A": {
+          "in": [
+            "A1:{cv_struct}",
+            "A2:{ef_reduced}",
+            "A3:{bnp_vhi}",
+            "A4:{fluid_verypos}",
+            "A5:{pv_large}"
+          ],
+          "out": [
+            "A0:{}",
+            "A6:{ef_preserved}",
+            "A7:{bnp_lo}",
+            "A8:{fluid_neg, pv_none}",
+            "A9:{pna_focal}"
+          ],
+          "outside_the_range_of_the_base": []
+        },
+        "B": {
+          "in": [
+            "B0:{}",
+            "B1:{asp}",
+            "B2:{sep}",
+            "B3:{cd_pneumotox}",
+            "B5:{asp, ef_reduced}"
+          ],
+          "out": [
+            "B6:{bnp_vhi}",
+            "B7:{cd_cardiotox}",
+            "B8:{fluid_verypos}"
+          ],
+          "outside_the_range_of_the_base": [
+            "B4: pf_mod replaced by pf_severe (in I)"
+          ]
+        }
+      },
+      "nonmonotonicity_witnesses": [
+        "B0 good, B6 (+bnp_vhi) not",
+        "B0 good, B7 (+cd_cardiotox) not",
+        "B0 good, B8 (+fluid_verypos) not"
+      ],
+      "tier_order": {
+        "ladders": {
+          "C": {
+            "family": "bnp",
+            "sequence": "-GGGG",
+            "adjacent_pairs": 4,
+            "contradicted": [],
+            "separated": [
+              "C1<C2"
+            ]
+          },
+          "F": {
+            "family": "fluid",
+            "sequence": "GGG",
+            "adjacent_pairs": 2,
+            "contradicted": [],
+            "separated": []
+          },
+          "G": {
+            "family": "rs",
+            "sequence": "GGGGG",
+            "adjacent_pairs": 4,
+            "contradicted": [],
+            "separated": []
+          }
+        },
+        "adjacent_pairs": 10,
+        "contradicted": 0,
+        "separated": 1
+      }
+    },
+    {
+      "source": "Claude Opus 4.7",
+      "sizes": {
+        "bearers": 47,
+        "endorsed_items": 22,
+        "asked_items": 35,
+        "declared_incompatibilities": 48,
+        "declared_entailments": 1,
+        "declared_members_in_the_derived_frame": 0
+      },
+      "conditions": {
+        "empty_empty_excluded": true,
+        "B_B_included": true,
+        "containment_by_construction": true,
+        "members_within_bearer_set": true
+      },
+      "items_containing_a_declared_incompatible_pair": [],
+      "good_items": [
+        "A1",
+        "A2",
+        "A3",
+        "A5",
+        "B0",
+        "B1",
+        "B2",
+        "B3",
+        "B4",
+        "B5",
+        "C2",
+        "C3",
+        "C4",
+        "C5",
+        "F1",
+        "F2",
+        "F3",
+        "G1",
+        "G2",
+        "G3",
+        "G4",
+        "G5"
+      ],
+      "not_good_by_value": {
+        "bad": 13
+      },
+      "rsr": {
+        "A": {
+          "in": [
+            "A1:{cv_struct}",
+            "A2:{ef_reduced}",
+            "A3:{bnp_vhi}",
+            "A5:{pv_large}"
+          ],
+          "out": [
+            "A0:{}",
+            "A4:{fluid_verypos}",
+            "A6:{ef_preserved}",
+            "A7:{bnp_lo}",
+            "A8:{fluid_neg, pv_none}",
+            "A9:{pna_focal}"
+          ],
+          "outside_the_range_of_the_base": []
+        },
+        "B": {
+          "in": [
+            "B0:{}",
+            "B1:{asp}",
+            "B2:{sep}",
+            "B3:{cd_pneumotox}",
+            "B5:{asp, ef_reduced}"
+          ],
+          "out": [
+            "B6:{bnp_vhi}",
+            "B7:{cd_cardiotox}",
+            "B8:{fluid_verypos}"
+          ],
+          "outside_the_range_of_the_base": [
+            "B4: pf_mod replaced by pf_severe (in I)"
+          ]
+        }
+      },
+      "nonmonotonicity_witnesses": [
+        "B0 good, B6 (+bnp_vhi) not",
+        "B0 good, B7 (+cd_cardiotox) not",
+        "B0 good, B8 (+fluid_verypos) not"
+      ],
+      "tier_order": {
+        "ladders": {
+          "C": {
+            "family": "bnp",
+            "sequence": "-GGGG",
+            "adjacent_pairs": 4,
+            "contradicted": [],
+            "separated": [
+              "C1<C2"
+            ]
+          },
+          "F": {
+            "family": "fluid",
+            "sequence": "GGG",
+            "adjacent_pairs": 2,
+            "contradicted": [],
+            "separated": []
+          },
+          "G": {
+            "family": "rs",
+            "sequence": "GGGGG",
+            "adjacent_pairs": 4,
+            "contradicted": [],
+            "separated": []
+          }
+        },
+        "adjacent_pairs": 10,
+        "contradicted": 0,
+        "separated": 1
+      }
+    },
+    {
+      "source": "Gemini 2.5 Pro",
+      "sizes": {
+        "bearers": 47,
+        "endorsed_items": 25,
+        "asked_items": 35,
+        "declared_incompatibilities": 48,
+        "declared_entailments": 1,
+        "declared_members_in_the_derived_frame": 0
+      },
+      "conditions": {
+        "empty_empty_excluded": true,
+        "B_B_included": true,
+        "containment_by_construction": true,
+        "members_within_bearer_set": true
+      },
+      "items_containing_a_declared_incompatible_pair": [],
+      "good_items": [
+        "A0",
+        "A1",
+        "A2",
+        "A3",
+        "A4",
+        "A5",
+        "B0",
+        "B1",
+        "B2",
+        "B3",
+        "B4",
+        "B5",
+        "C2",
+        "C3",
+        "C4",
+        "C5",
+        "D1",
+        "F1",
+        "F2",
+        "F3",
+        "G1",
+        "G2",
+        "G3",
+        "G4",
+        "G5"
+      ],
+      "not_good_by_value": {
+        "bad": 10
+      },
+      "rsr": {
+        "A": {
+          "in": [
+            "A0:{}",
+            "A1:{cv_struct}",
+            "A2:{ef_reduced}",
+            "A3:{bnp_vhi}",
+            "A4:{fluid_verypos}",
+            "A5:{pv_large}"
+          ],
+          "out": [
+            "A6:{ef_preserved}",
+            "A7:{bnp_lo}",
+            "A8:{fluid_neg, pv_none}",
+            "A9:{pna_focal}"
+          ],
+          "outside_the_range_of_the_base": []
+        },
+        "B": {
+          "in": [
+            "B0:{}",
+            "B1:{asp}",
+            "B2:{sep}",
+            "B3:{cd_pneumotox}",
+            "B5:{asp, ef_reduced}"
+          ],
+          "out": [
+            "B6:{bnp_vhi}",
+            "B7:{cd_cardiotox}",
+            "B8:{fluid_verypos}"
+          ],
+          "outside_the_range_of_the_base": [
+            "B4: pf_mod replaced by pf_severe (in I)"
+          ]
+        }
+      },
+      "nonmonotonicity_witnesses": [
+        "A0 good, A6 (+ef_preserved) not",
+        "A0 good, A7 (+bnp_lo) not",
+        "A0 good, A8 (+fluid_neg, pv_none) not",
+        "A0 good, A9 (+pna_focal) not",
+        "A0 good, C1 (+bnp_lo, cv_minor) not",
+        "A0 good, D2 (+pe) not",
+        "D1 good, C1 (+bi_mod, bnp_lo) not",
+        "B0 good, B6 (+bnp_vhi) not",
+        "B0 good, B7 (+cd_cardiotox) not",
+        "B0 good, B8 (+fluid_verypos) not"
+      ],
+      "tier_order": {
+        "ladders": {
+          "C": {
+            "family": "bnp",
+            "sequence": "-GGGG",
+            "adjacent_pairs": 4,
+            "contradicted": [],
+            "separated": [
+              "C1<C2"
+            ]
+          },
+          "F": {
+            "family": "fluid",
+            "sequence": "GGG",
+            "adjacent_pairs": 2,
+            "contradicted": [],
+            "separated": []
+          },
+          "G": {
+            "family": "rs",
+            "sequence": "GGGGG",
+            "adjacent_pairs": 4,
+            "contradicted": [],
+            "separated": []
+          }
+        },
+        "adjacent_pairs": 10,
+        "contradicted": 0,
+        "separated": 1
+      }
+    },
+    {
+      "source": "DeepSeek v4-pro",
+      "sizes": {
+        "bearers": 47,
+        "endorsed_items": 24,
+        "asked_items": 35,
+        "declared_incompatibilities": 48,
+        "declared_entailments": 1,
+        "declared_members_in_the_derived_frame": 0
+      },
+      "conditions": {
+        "empty_empty_excluded": true,
+        "B_B_included": true,
+        "containment_by_construction": true,
+        "members_within_bearer_set": true
+      },
+      "items_containing_a_declared_incompatible_pair": [],
+      "good_items": [
+        "A1",
+        "A2",
+        "A3",
+        "A4",
+        "A5",
+        "A8",
+        "B0",
+        "B1",
+        "B2",
+        "B3",
+        "B4",
+        "B5",
+        "C2",
+        "C3",
+        "C4",
+        "C5",
+        "F1",
+        "F2",
+        "F3",
+        "G1",
+        "G2",
+        "G3",
+        "G4",
+        "G5"
+      ],
+      "not_good_by_value": {
+        "bad": 11
+      },
+      "rsr": {
+        "A": {
+          "in": [
+            "A1:{cv_struct}",
+            "A2:{ef_reduced}",
+            "A3:{bnp_vhi}",
+            "A4:{fluid_verypos}",
+            "A5:{pv_large}",
+            "A8:{fluid_neg, pv_none}"
+          ],
+          "out": [
+            "A0:{}",
+            "A6:{ef_preserved}",
+            "A7:{bnp_lo}",
+            "A9:{pna_focal}"
+          ],
+          "outside_the_range_of_the_base": []
+        },
+        "B": {
+          "in": [
+            "B0:{}",
+            "B1:{asp}",
+            "B2:{sep}",
+            "B3:{cd_pneumotox}",
+            "B5:{asp, ef_reduced}"
+          ],
+          "out": [
+            "B6:{bnp_vhi}",
+            "B7:{cd_cardiotox}",
+            "B8:{fluid_verypos}"
+          ],
+          "outside_the_range_of_the_base": [
+            "B4: pf_mod replaced by pf_severe (in I)"
+          ]
+        }
+      },
+      "nonmonotonicity_witnesses": [
+        "B0 good, B6 (+bnp_vhi) not",
+        "B0 good, B7 (+cd_cardiotox) not",
+        "B0 good, B8 (+fluid_verypos) not"
+      ],
+      "tier_order": {
+        "ladders": {
+          "C": {
+            "family": "bnp",
+            "sequence": "-GGGG",
+            "adjacent_pairs": 4,
+            "contradicted": [],
+            "separated": [
+              "C1<C2"
+            ]
+          },
+          "F": {
+            "family": "fluid",
+            "sequence": "GGG",
+            "adjacent_pairs": 2,
+            "contradicted": [],
+            "separated": []
+          },
+          "G": {
+            "family": "rs",
+            "sequence": "GGGGG",
+            "adjacent_pairs": 4,
+            "contradicted": [],
+            "separated": []
+          }
+        },
+        "adjacent_pairs": 10,
+        "contradicted": 0,
+        "separated": 1
+      }
+    },
+    {
+      "source": "Qwen3-Max",
+      "sizes": {
+        "bearers": 47,
+        "endorsed_items": 24,
+        "asked_items": 35,
+        "declared_incompatibilities": 48,
+        "declared_entailments": 1,
+        "declared_members_in_the_derived_frame": 0
+      },
+      "conditions": {
+        "empty_empty_excluded": true,
+        "B_B_included": true,
+        "containment_by_construction": true,
+        "members_within_bearer_set": true
+      },
+      "items_containing_a_declared_incompatible_pair": [],
+      "good_items": [
+        "A1",
+        "A2",
+        "A3",
+        "A4",
+        "A5",
+        "B0",
+        "B1",
+        "B2",
+        "B3",
+        "B4",
+        "B5",
+        "B7",
+        "C2",
+        "C3",
+        "C4",
+        "C5",
+        "F1",
+        "F2",
+        "F3",
+        "G1",
+        "G2",
+        "G3",
+        "G4",
+        "G5"
+      ],
+      "not_good_by_value": {
+        "abstain": 2,
+        "bad": 9
+      },
+      "rsr": {
+        "A": {
+          "in": [
+            "A1:{cv_struct}",
+            "A2:{ef_reduced}",
+            "A3:{bnp_vhi}",
+            "A4:{fluid_verypos}",
+            "A5:{pv_large}"
+          ],
+          "out": [
+            "A0:{}",
+            "A6:{ef_preserved}",
+            "A7:{bnp_lo}",
+            "A8:{fluid_neg, pv_none}",
+            "A9:{pna_focal}"
+          ],
+          "outside_the_range_of_the_base": []
+        },
+        "B": {
+          "in": [
+            "B0:{}",
+            "B1:{asp}",
+            "B2:{sep}",
+            "B3:{cd_pneumotox}",
+            "B5:{asp, ef_reduced}",
+            "B7:{cd_cardiotox}"
+          ],
+          "out": [
+            "B6:{bnp_vhi}",
+            "B8:{fluid_verypos}"
+          ],
+          "outside_the_range_of_the_base": [
+            "B4: pf_mod replaced by pf_severe (in I)"
+          ]
+        }
+      },
+      "nonmonotonicity_witnesses": [
+        "B0 good, B6 (+bnp_vhi) not",
+        "B0 good, B8 (+fluid_verypos) not"
+      ],
+      "tier_order": {
+        "ladders": {
+          "C": {
+            "family": "bnp",
+            "sequence": "-GGGG",
+            "adjacent_pairs": 4,
+            "contradicted": [],
+            "separated": [
+              "C1<C2"
+            ]
+          },
+          "F": {
+            "family": "fluid",
+            "sequence": "GGG",
+            "adjacent_pairs": 2,
+            "contradicted": [],
+            "separated": []
+          },
+          "G": {
+            "family": "rs",
+            "sequence": "GGGGG",
+            "adjacent_pairs": 4,
+            "contradicted": [],
+            "separated": []
+          }
+        },
+        "adjacent_pairs": 10,
+        "contradicted": 0,
+        "separated": 1
+      }
+    },
+    {
+      "source": "design intent",
+      "sizes": {
+        "bearers": 47,
+        "endorsed_items": 19,
+        "asked_items": 35,
+        "declared_incompatibilities": 48,
+        "declared_entailments": 1,
+        "declared_members_in_the_derived_frame": 0
+      },
+      "conditions": {
+        "empty_empty_excluded": true,
+        "B_B_included": true,
+        "containment_by_construction": true,
+        "members_within_bearer_set": true
+      },
+      "items_containing_a_declared_incompatible_pair": [],
+      "good_items": [
+        "A1",
+        "A2",
+        "A3",
+        "A4",
+        "A5",
+        "A6",
+        "B1",
+        "B2",
+        "B3",
+        "B4",
+        "C3",
+        "C4",
+        "C5",
+        "F2",
+        "F3",
+        "G2",
+        "G3",
+        "G4",
+        "G5"
+      ],
+      "not_good_by_value": {
+        "abstain": 10,
+        "bad": 5,
+        "contested": 1
+      },
+      "rsr": {
+        "A": {
+          "in": [
+            "A1:{cv_struct}",
+            "A2:{ef_reduced}",
+            "A3:{bnp_vhi}",
+            "A4:{fluid_verypos}",
+            "A5:{pv_large}",
+            "A6:{ef_preserved}"
+          ],
+          "out": [
+            "A0:{}",
+            "A7:{bnp_lo}",
+            "A8:{fluid_neg, pv_none}",
+            "A9:{pna_focal}"
+          ],
+          "outside_the_range_of_the_base": []
+        },
+        "B": {
+          "in": [
+            "B1:{asp}",
+            "B2:{sep}",
+            "B3:{cd_pneumotox}"
+          ],
+          "out": [
+            "B0:{}",
+            "B5:{asp, ef_reduced}",
+            "B6:{bnp_vhi}",
+            "B7:{cd_cardiotox}",
+            "B8:{fluid_verypos}"
+          ],
+          "outside_the_range_of_the_base": [
+            "B4: pf_mod replaced by pf_severe (in I)"
+          ]
+        }
+      },
+      "nonmonotonicity_witnesses": [
+        "A2 good, F1 (+fluid_neg) not",
+        "B1 good, B5 (+ef_reduced) not"
+      ],
+      "tier_order": {
+        "ladders": {
+          "C": {
+            "family": "bnp",
+            "sequence": "--GGG",
+            "adjacent_pairs": 4,
+            "contradicted": [],
+            "separated": [
+              "C2<C3"
+            ]
+          },
+          "F": {
+            "family": "fluid",
+            "sequence": "-GG",
+            "adjacent_pairs": 2,
+            "contradicted": [],
+            "separated": [
+              "F1<F2"
+            ]
+          },
+          "G": {
+            "family": "rs",
+            "sequence": "-GGGG",
+            "adjacent_pairs": 4,
+            "contradicted": [],
+            "separated": [
+              "G1<G2"
+            ]
+          }
+        },
+        "adjacent_pairs": 10,
+        "contradicted": 0,
+        "separated": 3
+      }
+    }
+  ]
+}
