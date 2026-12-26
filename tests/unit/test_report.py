@@ -495,6 +495,42 @@ class TestMarkdownRendering:
         assert "Not measured" in reliability
         assert "R22 not run" in reliability
 
+    def test_evidence_summary_line_handles_multi_interval(self) -> None:
+        # Regression: the §4 evidence summary read top-level keys that only
+        # single-interval artifacts carry, so a multi-interval retest with
+        # flips rendered as "? (0 item(s) flipped between runs)" while §4b
+        # listed the flips. The line must report the worst-case pair's
+        # verdict and the distinct items flipped across intervals.
+        bench, eta = self._bench_and_eta()
+        artifact = self._multi_retest_artifact(
+            intervals=(0, 86400, 604800),
+            per_pair_verdicts=(
+                "Test-retest reliability is stable.",
+                "Test-retest reliability is moderately stable.",
+                "Test-retest reliability is moderately stable.",
+            ),
+            per_pair_kappas=(1.0, 0.7, 0.6),
+        )
+        pairs = artifact["pairs"]
+        assert isinstance(pairs, list)
+        pairs[1]["retest"]["flipped_items"] = [{"item_id": "row-1"}, {"item_id": "row-2"}]
+        pairs[2]["retest"]["flipped_items"] = [{"item_id": "row-2"}, {"item_id": "row-3"}]
+        md = render_markdown(
+            evaluation=eta,  # type: ignore[arg-type]
+            benchmark=bench,
+            claims=_minimal_claims(),
+            retest_result=artifact,
+        )
+        evidence = md.split("## 4. Evidence")[1]
+        line = next(
+            ln for ln in evidence.splitlines()
+            if ln.startswith("- **Test-retest reliability** (R22)")
+        )
+        assert "worst case across 3 intervals" in line
+        assert "moderately stable" in line
+        assert "3 distinct item(s) flipped across intervals" in line
+        assert "?" not in line
+
     def test_section_2_reliability_worst_case_overall_verdict(self) -> None:
         # Back-to-back stable, day-apart stable, week-apart substantively
         # unstable. Overall verdict must reflect the worst case, NOT the
