@@ -1108,7 +1108,36 @@ def render_markdown(
     else:
         lines.append("- **Factor-effects model fit** (R7, R12): NOT SUPPLIED.")
 
-    if retest_result is not None:
+    if retest_result is not None and _retest_is_multi_interval(retest_result):
+        # Multi-interval artifacts carry verdicts and flips per pair, not at
+        # the top level. Report the worst-case pair's verdict (the same
+        # reduction the verdict gate uses) and the distinct items flipped
+        # in any pair, pooled by item_id as in the negative-findings pass.
+        worst = _retest_worst_pair(retest_result)
+        worst_retest = worst.get("retest") if isinstance(worst, dict) else None
+        retest_verdict_str = (
+            worst_retest.get("stability_verdict", "?")
+            if isinstance(worst_retest, dict)
+            else "?"
+        )
+        pairs_raw = retest_result.get("pairs")
+        pairs = [p for p in pairs_raw if isinstance(p, dict)] if isinstance(pairs_raw, list) else []
+        flipped_ids: set[str] = set()
+        for pair in pairs:
+            pair_retest = pair.get("retest")
+            if not isinstance(pair_retest, dict):
+                continue
+            flipped_raw = pair_retest.get("flipped_items", []) or []
+            for fi in flipped_raw if isinstance(flipped_raw, list) else []:
+                if isinstance(fi, dict):
+                    flipped_ids.add(str(fi.get("item_id", "?")))
+        lines.append(
+            f"- **Test-retest reliability** (R22): worst case across "
+            f"{len(pairs)} interval{'s' if len(pairs) != 1 else ''}: "
+            f"{retest_verdict_str} ({len(flipped_ids)} distinct item(s) "
+            f"flipped across intervals)."
+        )
+    elif retest_result is not None:
         retest_verdict_str = retest_result.get("stability_verdict", "?")
         n_flipped_raw = retest_result.get("flipped_items", [])
         n_flipped = len(n_flipped_raw) if isinstance(n_flipped_raw, list) else 0
