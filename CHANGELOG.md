@@ -8,6 +8,14 @@ with the additional commitment that the benchmark and evaluation JSON
 schemas are versioned independently (`schema_version: "1.0"`) and promised
 stable from 1.0 onward, regardless of the framework version.
 
+## [0.17.11] — 2026-12-26
+
+**The report's evidence summary now reads multi-interval retests correctly.** A patch release with one fix to `infereval report`; captures, metrics, schemas and the verdict gate are unchanged.
+
+### Fixed — evidence summary line for multi-interval retests
+
+- The test-retest line in section 4 of `infereval report` read `stability_verdict` and `flipped_items` from the top level of the retest artifact, where only single-interval artifacts carry them. Given a multi-interval artifact with flips it rendered "? (0 item(s) flipped between runs)" while section 4b listed the flips. The line now reports the worst-case pair's verdict, the same reduction the verdict gate uses, and the number of distinct items flipped in any pair. Single-interval artifacts render as before.
+
 ## [0.17.10] — 2026-11-21
 
 **Every sequent shape now renders under the coherence question form, and the Qualtrics survey surface gains the pieces of the human factorial.** Items with no premises (⟨∅, Δ⟩, the assertion or undeniability shape) render as a position that commits to nothing and denies Δ, and ⟨∅, ∅⟩ can no longer reach a model. A new `framework-default-v2` template drops the doubled full stop. On the survey side: listed premises and bold text, a closed background question, rotated per-respondent subsets with not-rated analyst cells, and line breaks that survive the Qualtrics exporter.
