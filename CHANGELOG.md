@@ -8,6 +8,29 @@ with the additional commitment that the benchmark and evaluation JSON
 schemas are versioned independently (`schema_version: "1.0"`) and promised
 stable from 1.0 onward, regardless of the framework version.
 
+## [0.17.12] — 2026-12-27
+
+**Retest instability now lowers the report verdict.** A patch release: `infereval report` can return a lower verdict than before for the same claims and artifacts. Captures, metrics and schemas are unchanged.
+
+### Changed — retest downgrade in the verdict gate
+
+- A verdict says whether the report's statement of what a configured model indicates is defensible. A model whose verdicts change between captures of the same configuration does not indicate reliably, but before this release only a substantively-unstable retest (κ < 0.6) or one with undefined κ affected the verdict, and only as a cap at `partially_defensible`. A moderately-stable retest (0.6 ≤ κ < 0.8) had no effect. On a single-analyst benchmark, where the panel cap already holds the verdict at `partially_defensible`, a model that changed 15% of its verdicts within an hour got the same verdict as one that changed none.
+- After the existing caps, the worst-case retest pair now lowers the verdict: "moderately stable" by one tier (`defensible` → `partially_defensible` → `not_defensible`), "substantively unstable" to `not_defensible`. The rationale names the interval, κ and flip rate, and the tiers moved.
+- In a multi-interval artifact the downgrade reads the worst pair whose κ is defined, so a pair with undefined κ cannot hide an unstable one, and for an artifact written by `infereval retest` adding a capture can never raise the verdict.
+- Unchanged: an undefined κ keeps the existing cap and is not downgraded; a stable retest leaves the verdict alone; as with the R22 audit cap, nothing changes unless `test_retest_run` is marked True. Section 4b lists retest anomalies either way.
+- The docs, `CLAUDE.md`, the `report --retest` help and the `retest` docstrings now state this rule. The help text and the docstrings described a retest as informational at `items_in_benchmark` scope; the docs and `CLAUDE.md` stated only the cap. The footer of the rendered report now says the verdict is computed from the claims file, the benchmark and the supplied artifacts, where it named the claims file alone.
+- Four tests that expected the old cap on substantively-unstable retests now expect `not_defensible`; `tests/unit/test_report_retest_downgrade.py` covers the moderate case, the single-analyst case, multi-interval worst-case selection and the cases that must not downgrade.
+
+### Fixed — an audit cap could raise a verdict
+
+- The rule that returns `not_defensible` when more than half the required checks were not run (or the carving is unacknowledged at a wider scope) applied only if every audit passed. A single-analyst benchmark, structural anomalies or an unusable retest therefore turned `not_defensible` into `partially_defensible`: with no required check run, one analyst scored higher than two. The rule now applies regardless of the caps. Reports on single-analyst benchmarks with most required checks missing will read `not_defensible` where they read `partially_defensible` before. When the rule sets the verdict while a cap also fired, the rationale now says so. `tests/unit/test_report_missing_checks_rule.py` covers the rule.
+
+### Added — `infereval structure -o/--output`
+
+- `infereval report --structure` reads a structural-coherence report as JSON, but no command wrote one. `infereval structure -o FILE` (or `--output FILE`) now writes it: the framework version, the evaluation and benchmark ids, the thin-margin threshold, `all_satisfied`, `total_anomalies`, and for each check its name, counts, rate and anomalies. The text report on stdout is the same with or without the option. The command refuses to write over its own evaluation or benchmark input, including through a symlink, a hard link or a differently-cased spelling of the path. The serializer is `infereval.structure.structural_report_to_dict`, and `StructuralReport` now records the `thin_margin_threshold` it was run with.
+- The `actual` text of a base-case-stability anomaly now names the other verdicts in sorted order (`abstain, bad`) where it held a Python set repr. The text report never printed this field; the file must not vary from run to run.
+- `tests/unit/test_structure_output.py` covers the serializer, the option, and the round trip from `structure -o` into `report --structure`.
+
 ## [0.17.11] — 2026-12-26
 
 **The report's evidence summary now reads multi-interval retests correctly.** A patch release with one fix to `infereval report`; captures, metrics, schemas and the verdict gate are unchanged.
