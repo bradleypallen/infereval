@@ -13,6 +13,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import os
 import sys
 import textwrap
 from pathlib import Path
@@ -31,6 +32,24 @@ from infereval.structure import (
 log = logging.getLogger(__name__)
 
 _WRAP = 78
+
+
+def _same_file(a: Path, b: Path) -> bool:
+    """True when both paths name one existing file. A path that cannot
+    be stat'ed is not the same file as an input that can."""
+    try:
+        return os.path.samefile(a, b)
+    except OSError:
+        return False
+
+
+def _real(path: Path) -> Path:
+    """``realpath``, which raises only when it needs the working
+    directory and the working directory cannot be read."""
+    try:
+        return Path(os.path.realpath(path))
+    except OSError:
+        return Path(os.path.normpath(path))
 
 
 def _format_rate(check: StructuralCheck) -> str:
@@ -105,13 +124,22 @@ def structure_cmd(
 
     if output_path is not None:
         # A capture cannot be regenerated identically, so never write the
-        # report over one of the command's own inputs.
-        out_resolved = output_path.resolve()
+        # report over one of the command's own inputs. `samefile` also
+        # catches a hard link and, on a case-insensitive filesystem, a
+        # differently-cased spelling of the input path. `realpath` does
+        # not raise on a symlink loop or an unreadable directory, and it
+        # collapses `missing/..` as the write will once `mkdir` has
+        # created `missing`.
+        out_real = _real(output_path)
         for label, source in (
             ("evaluation", evaluation_path),
             ("benchmark", benchmark_path),
         ):
-            if out_resolved == source.resolve():
+            if (
+                out_real == _real(source)
+                or _same_file(out_real, source)
+                or _same_file(output_path, source)
+            ):
                 log.error(
                     "structure.cli.output_is_input output=%s input=%s",
                     output_path,
@@ -164,6 +192,24 @@ def structure_cmd(
         payload = json.dumps(structural_report_to_dict(report), indent=2) + "\n"
         try:
             output_path.parent.mkdir(parents=True, exist_ok=True)
+            # Asked again now that the directory exists: this is the
+            # spelling the write is about to use.
+            for label, source in (
+                ("evaluation", evaluation_path),
+                ("benchmark", benchmark_path),
+            ):
+                if _same_file(output_path, source):
+                    log.error(
+                        "structure.cli.output_is_input output=%s input=%s",
+                        output_path,
+                        label,
+                    )
+                    click.echo(
+                        f"ERROR: --output {output_path} is the {label} input; "
+                        "refusing to overwrite it.",
+                        err=True,
+                    )
+                    sys.exit(2)
             output_path.write_text(payload, encoding="utf-8")
         except OSError as exc:
             log.error(
@@ -177,7 +223,7 @@ def structure_cmd(
         encoded = payload.encode("utf-8")
         log.info(
             "structure.cli.wrote output=%s bytes=%d sha256=%s",
-            output_path.resolve(),
+            _real(output_path),
             len(encoded),
             hashlib.sha256(encoded).hexdigest(),
         )
