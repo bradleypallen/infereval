@@ -176,6 +176,14 @@ If you're looking for symbolic notation rather than callables, see the
     options:
       show_root_heading: true
 
+::: infereval.structure.thin_margin_agreement_check
+    options:
+      show_root_heading: true
+
+::: infereval.structure.structural_report_to_dict
+    options:
+      show_root_heading: true
+
 ::: infereval.structure.StructuralReport
     options:
       show_root_heading: true

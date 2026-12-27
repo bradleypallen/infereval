@@ -311,7 +311,8 @@ Reports coverage, κ_C, κ_F, κ_F*, plus Politis-Romano subsampling CIs on κ_C
 
 ```bash
 infereval structure out/myexpt-eta-A.json \
-  --benchmark path/to/benchmark.json
+  --benchmark path/to/benchmark.json \
+  -o out/structure-report.json
 ```
 
 Four checks fire: containment closure, RSR role consistency, base-case stability, and thin-margin agreement (the within-run R22 companion — flags items where the model agrees with analyst consensus but the agreement is supported by a thin majority over the sampled verdicts and could flip on a re-run). `--thin-margin-threshold` defaults to 0.4 (catches 3/5 agreements; let 4/5 through as confident). If your scope is `items_in_benchmark` or higher, you must run this check before the report verdict can be defensible.
@@ -496,7 +497,8 @@ infereval retest out/eta-A.json out/eta-B.json \
 # Phase 3: analytical checks
 infereval metrics out/eta-A.json --benchmark benchmark.json \
   --ci --weight-by-margin
-infereval structure out/eta-A.json --benchmark benchmark.json
+infereval structure out/eta-A.json --benchmark benchmark.json \
+  -o out/structure.json
 infereval model out/eta-A.json --benchmark benchmark.json -o out/model-fit.json
 infereval sweep benchmark.json \
   --provider openai --model gpt-5.5 \
