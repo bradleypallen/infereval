@@ -232,6 +232,20 @@ class TestMarkdownRendering:
         assert "## 5. Unaddressed competing explanations" in md
         assert "## 6. Summary verdict" in md
 
+    def test_report_footer_names_what_the_verdict_is_computed_from(self) -> None:
+        """The verdict also reads the benchmark and the supplied
+        artifacts; the footer must not say the claims file alone."""
+        bench, eta = self._bench_and_eta()
+        md = render_markdown(
+            evaluation=eta,  # type: ignore[arg-type]
+            benchmark=bench,
+            claims=_minimal_claims(),
+        )
+        footer = md.strip().splitlines()[-1]
+        assert "from the claims file, the benchmark" in footer
+        assert "any supplied structure or retest artifact" in footer
+        assert "from the claims file;" not in md
+
     def test_report_lists_unaddressed_checks(self) -> None:
         bench, eta = self._bench_and_eta()
         md = render_markdown(

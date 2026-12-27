@@ -1,7 +1,8 @@
 """v0.17.12: retest instability lowers the report verdict.
 
-Before v0.17.12 only a substantively-unstable retest (κ < 0.6) affected
-the verdict, and only as a cap at ``partially_defensible``. A
+Before v0.17.12 a retest affected the verdict only when it was
+substantively unstable (κ < 0.6) or had undefined κ, and only as a cap
+at ``partially_defensible``. A
 moderately-stable retest (0.6 <= κ < 0.8) had no effect, so on a
 single-analyst benchmark, where the panel cap already holds the verdict
 at ``partially_defensible``, a model whose verdicts changed between
@@ -9,8 +10,9 @@ captures got the same verdict as one whose verdicts did not.
 
 The rule now: after the caps, a worst-case "moderately stable" retest
 lowers the verdict one tier, and a "substantively unstable" one gives
-``not_defensible``. Undefined κ and stable retests leave the verdict
-alone, and nothing changes unless ``test_retest_run`` is asserted.
+``not_defensible``. Undefined κ keeps the cap and is not downgraded, a
+stable retest leaves the verdict alone, and nothing changes unless
+``test_retest_run`` is asserted.
 """
 
 from __future__ import annotations
@@ -229,3 +231,145 @@ def test_not_asserted_no_downgrade() -> None:
 def test_no_retest_artifact_no_downgrade() -> None:
     v = compute_verdict(_items_claims(), benchmark=_two_analyst_bench())
     assert v.label == "defensible"
+
+
+# ---- multi-interval: an undefined pair must not hide an unstable one ------
+
+UNDEFINED = "test-retest reliability is undefined"
+RANK = {"not_defensible": 0, "partially_defensible": 1, "defensible": 2}
+
+
+def test_undefined_pair_does_not_hide_a_substantively_unstable_pair() -> None:
+    """A capture that matches a baseline whose verdicts are all the same
+    has undefined κ and ranks worst for the audit cap. The downgrade
+    still reads the unstable pair."""
+    artifact = _multi((0, UNDEFINED, None, 0.0), (3600, UNSTABLE, 0.3, 0.3))
+    v = compute_verdict(
+        _items_claims(), benchmark=_two_analyst_bench(), retest_result=artifact
+    )
+    assert v.label == "not_defensible"
+    assert any(
+        "substantively unstable at interval 3600s" in r for r in v.rationale
+    )
+
+
+def test_undefined_pair_does_not_hide_a_moderate_pair() -> None:
+    artifact = _multi((3600, MODERATE, 0.703, 0.148), (86400, UNDEFINED, None, 0.0))
+    v = compute_verdict(
+        _items_claims(), benchmark=_single_analyst_bench(), retest_result=artifact
+    )
+    assert v.label == "not_defensible"
+    assert any("moderately stable at interval 3600s" in r for r in v.rationale)
+
+
+def test_only_undefined_pairs_keep_the_cap_without_downgrade() -> None:
+    artifact = _multi((0, UNDEFINED, None, 0.0), (3600, UNDEFINED, None, 0.0))
+    v = compute_verdict(
+        _items_claims(), benchmark=_two_analyst_bench(), retest_result=artifact
+    )
+    assert v.label == "partially_defensible"
+    assert not any("Verdict lowered" in r for r in v.rationale)
+
+
+def test_downgrade_reads_the_worst_defined_pair() -> None:
+    """Substantively unstable outranks moderately stable, whatever the order."""
+    for pairs in (
+        ((0, MODERATE, 0.703, 0.148), (3600, UNSTABLE, 0.3, 0.3)),
+        ((0, UNSTABLE, 0.3, 0.3), (3600, MODERATE, 0.703, 0.148)),
+    ):
+        v = compute_verdict(
+            _items_claims(),
+            benchmark=_two_analyst_bench(),
+            retest_result=_multi(*pairs),
+        )
+        assert v.label == "not_defensible"
+        assert any("to the lowest tier" in r for r in v.rationale)
+
+
+def test_adding_a_capture_never_raises_the_verdict() -> None:
+    """For every one-pair artifact of the kinds ``infereval retest``
+    writes and every kind of later pair, the verdict with the later
+    pair is no higher than without it."""
+    kinds = [
+        (STABLE, 1.0, 0.0),
+        (MODERATE, 0.703, 0.148),
+        (UNSTABLE, 0.3, 0.3),
+        (UNDEFINED, None, 0.0),
+    ]
+    for bench in (_single_analyst_bench(), _two_analyst_bench()):
+        for first in kinds:
+            base = compute_verdict(
+                _items_claims(), benchmark=bench, retest_result=_multi((0, *first))
+            ).label
+            for extra in kinds:
+                both = compute_verdict(
+                    _items_claims(),
+                    benchmark=bench,
+                    retest_result=_multi((0, *first), (3600, *extra)),
+                ).label
+                assert RANK[both] <= RANK[base], (first[0], extra[0], base, both)
+
+
+def test_ties_within_a_tier_go_to_the_largest_interval() -> None:
+    """Two pairs of the same tier: the rationale names the later one,
+    whatever the order of the list, though the earlier one has the
+    lower κ and the higher flip rate."""
+    early = (60, MODERATE, 0.650, 0.200)
+    late = (3600, MODERATE, 0.703, 0.148)
+    for pairs in ((early, late), (late, early)):
+        v = compute_verdict(
+            _items_claims(),
+            benchmark=_two_analyst_bench(),
+            retest_result=_multi(*pairs),
+        )
+        assert v.label == "partially_defensible"
+        line = next(r for r in v.rationale if "Test-retest reliability is" in r)
+        assert "moderately stable at interval 3600s" in line
+        assert "κ = +0.703" in line
+
+
+def test_rationale_says_which_pair_only_for_a_multi_interval_artifact() -> None:
+    """The reliability section of the report ranks an undefined κ worst
+    of all, so the downgrade line must not call its own pair the worst
+    case without qualification."""
+    multi = compute_verdict(
+        _items_claims(),
+        benchmark=_two_analyst_bench(),
+        retest_result=_multi((0, UNDEFINED, None, 0.0), (3600, UNSTABLE, 0.3, 0.3)),
+    )
+    line = next(r for r in multi.rationale if "substantively unstable at" in r)
+    assert "(worst pair with a defined κ; κ = +0.300" in line
+    single = compute_verdict(
+        _items_claims(),
+        benchmark=_two_analyst_bench(),
+        retest_result=_single(MODERATE, 0.703, 0.148),
+    )
+    line = next(r for r in single.rationale if "moderately stable" in r)
+    assert "moderately stable (κ = +0.703" in line
+    assert "worst" not in line
+
+
+def test_a_kappa_that_is_not_a_number_behind_an_undefined_pair_does_not_raise() -> None:
+    """A hand-edited artifact can carry κ as a string. Behind an
+    undefined pair the downgrade now reads such a pair; it must lower
+    the verdict on the stability string and not fail on the format.
+    (Where the audit cap formats such a pair itself, it still raises.)"""
+    artifact = _multi((0, UNDEFINED, None, 0.0), (60, UNSTABLE, 0.3, 0.3))
+    artifact["pairs"][1]["retest"]["test_retest_kappa"] = "0.3"  # type: ignore[index]
+    v = compute_verdict(
+        _items_claims(), benchmark=_two_analyst_bench(), retest_result=artifact
+    )
+    assert v.label == "not_defensible"
+    assert any("κ unreadable" in r for r in v.rationale)
+
+
+def test_report_help_states_the_retest_rule() -> None:
+    from click.testing import CliRunner
+
+    from infereval.cli.main import cli
+
+    result = CliRunner().invoke(cli, ["report", "--help"])
+    assert result.exit_code == 0
+    flat = " ".join(result.output.split())
+    assert "an unstable retest lowers the verdict at any scope" in flat
+    assert "claims flag `test_retest_run` is required at scope" in flat

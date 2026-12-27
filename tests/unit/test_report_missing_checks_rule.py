@@ -83,3 +83,18 @@ def test_fewer_analysts_never_gives_a_higher_verdict(checks: dict[str, bool]) ->
 def test_half_of_required_checks_run_still_caps_at_partially() -> None:
     v = compute_verdict(_claims(structural_check_run=True), benchmark=_bench(1))
     assert v.label == "partially_defensible"
+
+
+def test_rationale_says_the_cap_did_not_set_the_verdict() -> None:
+    """When a cap fired but the missing-checks rule gives not_defensible,
+    the rationale must not end on "capped at partially_defensible"."""
+    v = compute_verdict(_claims(), benchmark=_bench(1))
+    assert v.label == "not_defensible"
+    assert any("capped at partially_defensible" in r for r in v.rationale)
+    assert "so the verdict stays not_defensible" in v.rationale[-1]
+
+
+def test_no_such_line_when_no_cap_fired() -> None:
+    v = compute_verdict(_claims(), benchmark=_bench(2))
+    assert v.label == "not_defensible"
+    assert not any("set a ceiling" in r for r in v.rationale)
