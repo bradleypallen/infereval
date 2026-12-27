@@ -210,8 +210,12 @@ class CompetingExplanationChecks(BaseModel):
     test_retest_run: bool = False
     """R22: test-retest reliability check has been run (two independent
     evaluations against the same benchmark have been compared via
-    `infereval retest`). Required at scope ≥ ``domain_D_as_sampled``;
-    informational at narrower scope. Per the methodology, an evaluation
+    `infereval retest`). Required at scope ≥ ``domain_D_as_sampled``.
+    At any scope, marking it True makes the supplied retest count toward
+    the verdict: undefined κ caps it at ``partially_defensible``, and
+    since v0.17.12 a moderately stable retest lowers it one tier and a
+    substantively unstable one gives ``not_defensible``. Per the
+    methodology, an evaluation
     that doesn't replicate is not evidence of anything — within-run
     agreement statistics presuppose across-run reliability."""
 
@@ -545,15 +549,16 @@ def compute_verdict(
     computed from claims alone and a "verdict computed unaudited"
     rationale line is added so the reader can tell.
 
-    The deterministic rule:
+    The deterministic rule, before the retest downgrade described below:
 
     - "defensible" iff every check required by the declared scope is
       marked True AND no audited check returned a failing artifact AND
       the carving claim is explicit (acknowledges = True iff any
       in-principle claims are being made) AND the benchmark supports
       an inter-analyst baseline when one is required by the scope.
-    - "not_defensible" iff *more than half* of the required checks
-      are missing.
+    - "not_defensible" when *more than half* of the required checks
+      are missing, or when the carving is unaddressed at a scope beyond
+      ``items_in_benchmark`` (R19).
     - "partially_defensible" otherwise — including the "ran but didn't
       pass" cases (structural anomalies present, single-analyst benchmark
       with ``items_in_benchmark`` scope).
@@ -572,8 +577,8 @@ def compute_verdict(
       multi-analyst agreement carries.
 
     Retest downgrade (v0.17.12): when ``test_retest_run`` is marked
-    True and the supplied retest artifact's worst-case pair is
-    "moderately stable", the verdict computed above is lowered one tier;
+    True and the supplied retest artifact's worst pair with a defined
+    κ is "moderately stable", the verdict computed above is lowered one tier;
     when it is "substantively unstable", the verdict is
     ``not_defensible``. See :func:`_apply_retest_downgrade`.
 
@@ -828,6 +833,14 @@ def compute_verdict(
         # lift one. (Before v0.17.12 this branch also required every
         # audit to pass, so a single-analyst benchmark or a failed
         # audit turned not_defensible into partially_defensible.)
+        if not audit_passes:
+            rationale.append(
+                "The audit cap(s) above set a ceiling of partially_defensible "
+                "and do not lift a verdict. The claims alone already give "
+                "not_defensible (more than half of the required checks "
+                "missing, or R19 unaddressed), so the verdict stays "
+                "not_defensible."
+            )
         verdict = ReportVerdict(
             label="not_defensible",
             one_liner=(
@@ -857,15 +870,17 @@ def compute_verdict(
 # tell a repeatable model from one that is not. The downgrade applies
 # after the caps:
 #
-# - worst-case retest "moderately stable" (0.6 <= κ < 0.8): one tier
-#   down (defensible -> partially_defensible -> not_defensible);
-# - worst-case retest "substantively unstable" (κ < 0.6):
-#   not_defensible.
+# - worst retest pair with a defined κ "moderately stable"
+#   (0.6 <= κ < 0.8): one tier down (defensible ->
+#   partially_defensible -> not_defensible);
+# - worst retest pair with a defined κ "substantively unstable"
+#   (κ < 0.6): not_defensible.
 #
-# An undefined κ keeps the existing cap and is not downgraded: it means
-# the comparison was degenerate, not that verdicts changed. Like the
-# R22 audit cap, the downgrade applies only when `test_retest_run` is
-# marked True; the negative-findings section reports instability
+# An undefined κ keeps the existing cap and is not downgraded: κ could
+# not be computed, so there is no value to grade. Such a pair can still
+# have flipped items; the negative-findings section lists them. Like
+# the R22 audit cap, the downgrade applies only when `test_retest_run`
+# is marked True; the negative-findings section reports instability
 # either way.
 _DOWNGRADE_ONE_TIER: dict[str, str] = {
     "defensible": "partially_defensible",
@@ -881,21 +896,49 @@ def _worst_retest(
 
     Single-interval artifacts return their only pair with interval
     ``None``. Returns ``None`` when nothing usable is present.
+
+    For a multi-interval artifact this is the worst pair among those
+    that can lower the verdict: a defined κ and a "moderately stable"
+    or "substantively unstable" verdict. It is chosen separately from
+    :func:`_retest_worst_pair`, which ranks an undefined κ worst of all
+    for the audit cap. A pair with undefined κ keeps that cap, but it
+    must not hide an unstable pair elsewhere in the artifact: for an
+    artifact written by ``infereval retest``, adding a capture can
+    never raise the verdict.
     """
     if _retest_is_multi_interval(retest_result):
-        worst = _retest_worst_pair(retest_result)
-        if not isinstance(worst, dict):
+        pairs_raw = retest_result.get("pairs")
+        if not isinstance(pairs_raw, list):
             return None
-        rt = worst.get("retest")
-        if not isinstance(rt, dict):
-            return None
-        interval = worst.get("interval_s")
-        return (
-            str(rt.get("stability_verdict", "")),
-            rt.get("test_retest_kappa"),
-            rt.get("flip_rate"),
-            interval if isinstance(interval, int) else None,
+        lowering = (
+            _STABILITY_RANK["moderately stable"],
+            _STABILITY_RANK["substantively unstable"],
         )
+        best: tuple[str, float | None, float | None, int | None] | None = None
+        best_key: tuple[int, int] = (-1, -1)
+        for pair in pairs_raw:
+            if not isinstance(pair, dict):
+                continue
+            rt = pair.get("retest")
+            if not isinstance(rt, dict) or rt.get("test_retest_kappa") is None:
+                continue
+            verdict_str = str(rt.get("stability_verdict", ""))
+            rank = _stability_rank(verdict_str)
+            if rank not in lowering:
+                continue
+            interval_raw = pair.get("interval_s")
+            interval = interval_raw if isinstance(interval_raw, int) else None
+            # Ties broken by the largest interval, as in _retest_worst_pair.
+            key = (rank, interval if interval is not None else 0)
+            if key > best_key:
+                best_key = key
+                best = (
+                    verdict_str,
+                    rt.get("test_retest_kappa"),
+                    rt.get("flip_rate"),
+                    interval,
+                )
+        return best
     if "stability_verdict" not in retest_result:
         return None
     return (
@@ -932,14 +975,26 @@ def _apply_retest_downgrade(
     else:
         return verdict
     where = f" at interval {interval}s" if interval is not None else ""
+    # In a multi-interval artifact this pair can differ from the one the
+    # report's reliability section calls worst-case, which ranks an
+    # undefined κ worst of all.
+    qualifier = (
+        "worst pair with a defined κ; "
+        if _retest_is_multi_interval(retest_result)
+        else ""
+    )
+    # A hand-edited artifact can carry a κ that is not a number.
+    kappa_str = (
+        f"κ = {kappa:+.3f}" if isinstance(kappa, (int, float)) else "κ unreadable"
+    )
     flips = (
         f", {flip_rate * 100:.1f}% of items flipped"
         if isinstance(flip_rate, (int, float))
         else ""
     )
     line = (
-        f"Test-retest reliability is {level}{where} (worst case; "
-        f"κ = {kappa:+.3f}{flips}): the model's verdicts are not repeatable "
+        f"Test-retest reliability is {level}{where} ({qualifier}"
+        f"{kappa_str}{flips}): the model's verdicts are not repeatable "
         f"under the declared configuration, so agreement with the "
         f"reference is not a reliable indication. "
     )
@@ -1133,9 +1188,10 @@ def render_markdown(
     lines.append("")
     lines.append("### Reliability (R22)")
     lines.append("")
-    # Test-retest κ (R22): within-model analog of κ_F*. Always rendered
-    # — informational at items_in_benchmark scope, verdict-gating at
-    # scope ≥ domain_D_as_sampled. The renderer auto-detects single vs
+    # Test-retest κ (R22): within-model analog of κ_F*. Always rendered.
+    # Required at scope ≥ domain_D_as_sampled; at any scope it bears on
+    # the verdict when `test_retest_run` is marked True (v0.17.12
+    # downgrade). The renderer auto-detects single vs
     # multi-interval shape via the presence of a `pairs` key on the
     # supplied artifact, so a single CLI flag (--retest) consumes
     # either v0.11.0+ RetestResult or v0.12.0+ MultiIntervalRetestResult
@@ -1247,8 +1303,9 @@ def render_markdown(
 
     if retest_result is not None and _retest_is_multi_interval(retest_result):
         # Multi-interval artifacts carry verdicts and flips per pair, not at
-        # the top level. Report the worst-case pair's verdict (the same
-        # reduction the verdict gate uses) and the distinct items flipped
+        # the top level. Report the worst-case pair's verdict (the
+        # reduction the R22 audit cap uses; the downgrade reads the worst
+        # pair with a defined κ) and the distinct items flipped
         # in any pair, pooled by item_id as in the negative-findings pass.
         worst = _retest_worst_pair(retest_result)
         worst_retest = worst.get("retest") if isinstance(worst, dict) else None
@@ -1378,7 +1435,9 @@ def render_markdown(
     lines.append("")
     lines.append(
         "*Generated by `infereval report` (Phase 3.1, R16–R20). The verdict "
-        "is computed deterministically from the claims file; the framework "
+        "is computed deterministically from the claims file, the benchmark, "
+        "any supplied structure or retest artifact, and "
+        "`--suppress-negatives`; the framework "
         "refuses to render a 'defensible' verdict without the corresponding "
         "competing-explanation checks.*"
     )
@@ -1489,8 +1548,8 @@ def _collect_negative_findings_single(
     retest_verdict_raw = retest_result.get("stability_verdict", "")
     retest_verdict_str = str(retest_verdict_raw)
     # The stability_verdict strings are: "stable" (positive),
-    # "moderately stable" (negative — replication concern flagged),
-    # "substantively unstable" (negative — verdict-gating), and
+    # "moderately stable" and "substantively unstable" (negative — each
+    # lowers the verdict when `test_retest_run` is marked), and
     # "undefined ..." (κ undefined; treat as negative for hygiene).
     is_positive = (
         retest_verdict_str.lower().startswith("test-retest reliability is stable")

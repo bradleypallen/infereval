@@ -152,8 +152,9 @@ def _build_decomposition_cells(
     default=None,
     help=(
         "Optional: test-retest reliability JSON from `infereval retest`. "
-        "Required at scope >= domain_D_as_sampled (R22); informational "
-        "at narrower scope."
+        "The claims flag `test_retest_run` is required at scope >= "
+        "domain_D_as_sampled (R22). When the claims file marks it, an "
+        "unstable retest lowers the verdict at any scope."
     ),
 )
 @click.option(
