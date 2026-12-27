@@ -12,6 +12,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import logging
+import os
 from pathlib import Path
 
 import pytest
@@ -390,6 +391,146 @@ class TestStructureOutputOption:
         assert f"is the {which} input" in result.output
         assert "structural coherence report" not in result.output
         assert target.read_bytes() == before
+
+    @pytest.mark.parametrize("which", ["evaluation", "benchmark"])
+    @pytest.mark.parametrize("link_kind", ["hard_link", "symlink"])
+    def test_refuses_to_overwrite_an_input_through_a_link(
+        self, tmp_path: Path, which: str, link_kind: str
+    ) -> None:
+        """Another name for the same file. Through a hard link the
+        resolved paths differ and the file is the same; a
+        differently-cased spelling on a case-insensitive filesystem is
+        the same case."""
+        eta_path, bench_path = _write_inputs(tmp_path, defeater_verdict="GOOD")
+        target = eta_path if which == "evaluation" else bench_path
+        link = tmp_path / "another-name.json"
+        if link_kind == "hard_link":
+            os.link(target, link)
+        else:
+            link.symlink_to(target)
+        before = target.read_bytes()
+        result = CliRunner().invoke(cli, [
+            "structure", str(eta_path), "--benchmark", str(bench_path),
+            "-o", str(link),
+        ])
+        assert result.exit_code == 2
+        assert f"is the {which} input" in result.output
+        assert target.read_bytes() == before
+
+    @pytest.mark.parametrize("which", ["evaluation", "benchmark"])
+    @pytest.mark.parametrize("name_kind", ["same_name", "hard_link", "symlink"])
+    def test_missing_directory_before_dotdot_does_not_reach_an_input(
+        self, tmp_path: Path, which: str, name_kind: str
+    ) -> None:
+        """`missing/../<input>` cannot be stat'ed until the command has
+        created `missing`, and then it is the input."""
+        eta_path, bench_path = _write_inputs(tmp_path, defeater_verdict="GOOD")
+        target = eta_path if which == "evaluation" else bench_path
+        name = target.name
+        if name_kind == "hard_link":
+            name = "another-name.json"
+            os.link(target, tmp_path / name)
+        elif name_kind == "symlink":
+            name = "another-name.json"
+            (tmp_path / name).symlink_to(target)
+        before = target.read_bytes()
+        result = CliRunner().invoke(cli, [
+            "structure", str(eta_path), "--benchmark", str(bench_path),
+            "-o", str(tmp_path / "missing" / ".." / name),
+        ])
+        assert result.exit_code == 2
+        assert f"is the {which} input" in result.output
+        assert target.read_bytes() == before
+        assert not (tmp_path / "missing").exists()
+
+    @pytest.mark.parametrize("which", ["evaluation", "benchmark"])
+    def test_refuses_a_differently_cased_spelling_of_an_input(
+        self, tmp_path: Path, which: str
+    ) -> None:
+        eta_path, bench_path = _write_inputs(tmp_path, defeater_verdict="GOOD")
+        target = eta_path if which == "evaluation" else bench_path
+        variant = target.with_name(target.name.upper())
+        if variant.name == target.name or not variant.exists():
+            pytest.skip("the filesystem is case-sensitive: a different file")
+        before = target.read_bytes()
+        result = CliRunner().invoke(cli, [
+            "structure", str(eta_path), "--benchmark", str(bench_path),
+            "-o", str(variant),
+        ])
+        assert result.exit_code == 2
+        assert f"is the {which} input" in result.output
+        assert target.read_bytes() == before
+
+    @pytest.mark.parametrize("which", ["evaluation", "benchmark"])
+    def test_asks_again_once_the_output_directory_exists(
+        self, tmp_path: Path, which: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When the real path of the output cannot be examined (a working
+        directory deeper than the path limit, for one), the first check
+        sees nothing. The command asks again after creating the output
+        directory, with the spelling the write will use."""
+        import infereval.cli.structure_cmd as structure_cmd
+
+        eta_path, bench_path = _write_inputs(tmp_path, defeater_verdict="GOOD")
+        target = eta_path if which == "evaluation" else bench_path
+        os.link(target, tmp_path / "another-name.json")
+        monkeypatch.setattr(
+            structure_cmd,
+            "_real",
+            lambda path: Path("/nonexistent-for-this-test") / Path(path).name,
+        )
+        before = target.read_bytes()
+        result = CliRunner().invoke(cli, [
+            "structure", str(eta_path), "--benchmark", str(bench_path),
+            "-o", str(tmp_path / "missing" / ".." / "another-name.json"),
+        ])
+        assert result.exit_code == 2
+        assert f"is the {which} input" in result.output
+        assert target.read_bytes() == before
+
+    def test_a_removed_working_directory_is_an_error_not_a_traceback(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A relative output path in a working directory that no longer
+        exists: the real path cannot be computed at all."""
+        eta_path, bench_path = _write_inputs(tmp_path, defeater_verdict="GOOD")
+        gone = tmp_path / "gone"
+        gone.mkdir()
+        monkeypatch.chdir(gone)
+        gone.rmdir()
+        result = CliRunner().invoke(cli, [
+            "structure", str(eta_path), "--benchmark", str(bench_path),
+            "-o", "structure.json",
+        ])
+        assert result.exit_code == 2
+        assert "could not write structure report" in result.output
+
+    def test_a_path_that_cannot_be_examined_is_an_error_not_a_traceback(
+        self, tmp_path: Path
+    ) -> None:
+        """A file name too long for the filesystem cannot be stat'ed.
+        The overwrite guard must not raise on it."""
+        eta_path, bench_path = _write_inputs(tmp_path, defeater_verdict="GOOD")
+        result = CliRunner().invoke(cli, [
+            "structure", str(eta_path), "--benchmark", str(bench_path),
+            "-o", str(tmp_path / ("x" * 300 + ".json")),
+        ])
+        assert result.exit_code == 2
+        assert "could not write structure report" in result.output
+
+    def test_a_symlink_loop_is_an_error_not_a_traceback(
+        self, tmp_path: Path
+    ) -> None:
+        eta_path, bench_path = _write_inputs(tmp_path, defeater_verdict="GOOD")
+        loop_a, loop_b = tmp_path / "loop-a", tmp_path / "loop-b"
+        loop_a.symlink_to(loop_b)
+        loop_b.symlink_to(loop_a)
+        result = CliRunner().invoke(cli, [
+            "structure", str(eta_path), "--benchmark", str(bench_path),
+            "-o", str(loop_a),
+        ])
+        assert result.exit_code == 2
+        assert "could not write structure report" in result.output
 
     def test_unwritable_path_is_an_error_not_a_traceback(
         self, tmp_path: Path
