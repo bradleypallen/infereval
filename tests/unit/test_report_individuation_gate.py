@@ -180,7 +180,8 @@ def test_empty_rationale_caps_verdict() -> None:
 
 
 def test_undeclared_criterion_cap_stacks_with_substantively_unstable_cap() -> None:
-    """Both caps fire when both conditions obtain. Verdict still caps."""
+    """Both caps fire when both conditions obtain; the v0.17.12 retest
+    downgrade then lowers the capped verdict to not_defensible."""
     retest_result = {
         "stability_verdict": (
             "test-retest reliability is substantively unstable (κ = +0.300)"
@@ -193,7 +194,7 @@ def test_undeclared_criterion_cap_stacks_with_substantively_unstable_cap() -> No
         _claims_without_criterion("domain_D_as_sampled"),
         retest_result=retest_result,
     )
-    assert v.label == "partially_defensible"
+    assert v.label == "not_defensible"
     # Both rationale lines should be present.
     assert any("substantively unstable" in r for r in v.rationale)
     assert any("not been declared" in r for r in v.rationale)

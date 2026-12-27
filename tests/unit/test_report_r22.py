@@ -151,8 +151,9 @@ def _full_domain_d_claims() -> ConstructValidityClaims:
 
 def test_substantively_unstable_retest_caps_verdict() -> None:
     """All-checks-marked + carving acknowledged, but the supplied
-    retest is substantively unstable -> partially_defensible (not
-    defensible)."""
+    retest is substantively unstable -> not_defensible (v0.17.12: the
+    retest downgrade goes to the lowest tier; the R22 cap rationale
+    line is still present)."""
     retest_result = {
         "stability_verdict": (
             "test-retest reliability is substantively unstable (κ = +0.300); "
@@ -163,8 +164,9 @@ def test_substantively_unstable_retest_caps_verdict() -> None:
         "flipped_items": [],
     }
     v = compute_verdict(_full_domain_d_claims(), retest_result=retest_result)
-    assert v.label == "partially_defensible"
+    assert v.label == "not_defensible"
     assert any("substantively unstable" in r for r in v.rationale)
+    assert any("Verdict lowered from partially_defensible" in r for r in v.rationale)
 
 
 def test_stable_retest_does_not_cap() -> None:
@@ -326,7 +328,7 @@ def test_multi_interval_one_substantively_unstable_pair_caps() -> None:
         ),
     ])
     v = compute_verdict(_full_domain_d_claims(), retest_result=artifact)
-    assert v.label == "partially_defensible"
+    assert v.label == "not_defensible"  # v0.17.12 retest downgrade
     # Rationale must point at the worst pair's interval specifically so
     # the analyst knows which time scale broke.
     assert any("604800s" in r for r in v.rationale)
@@ -386,7 +388,7 @@ def test_multi_interval_worst_case_drives_cap_when_back_to_back_clean() -> None:
         ),
     ])
     v = compute_verdict(_full_domain_d_claims(), retest_result=artifact)
-    assert v.label == "partially_defensible"
+    assert v.label == "not_defensible"  # v0.17.12 retest downgrade
     assert any("86400s" in r for r in v.rationale)
 
 

@@ -571,6 +571,12 @@ def compute_verdict(
       cannot inherit the convergent-validity guarantee that
       multi-analyst agreement carries.
 
+    Retest downgrade (v0.17.12): when ``test_retest_run`` is marked
+    True and the supplied retest artifact's worst-case pair is
+    "moderately stable", the verdict computed above is lowered one tier;
+    when it is "substantively unstable", the verdict is
+    ``not_defensible``. See :func:`_apply_retest_downgrade`.
+
     Backwards-compatible callers that don't pass the artifacts get
     behaviour identical to v0.5.2 except for the additional "verdict
     computed unaudited" rationale line.
@@ -811,13 +817,13 @@ def compute_verdict(
                 f"Mastery claim defensible at scope={claims.scope.scope!r} "
                 f"(m={panel_size} analysts)."
             )
-        return ReportVerdict(
+        verdict = ReportVerdict(
             label="defensible",
             one_liner=one_liner,
             rationale=rationale,
         )
-    if (len(missing) > len(required) / 2 or not carving_ok) and audit_passes:
-        return ReportVerdict(
+    elif (len(missing) > len(required) / 2 or not carving_ok) and audit_passes:
+        verdict = ReportVerdict(
             label="not_defensible",
             one_liner=(
                 f"Mastery claim NOT defensible from the supplied evidence at "
@@ -825,13 +831,139 @@ def compute_verdict(
             ),
             rationale=rationale,
         )
+    else:
+        verdict = ReportVerdict(
+            label="partially_defensible",
+            one_liner=(
+                f"Mastery claim partially defensible at scope={claims.scope.scope!r} — "
+                "see Unaddressed competing explanations."
+            ),
+            rationale=rationale,
+        )
+    return _apply_retest_downgrade(verdict, claims, retest_result)
+
+
+# v0.17.12: retest instability lowers the verdict instead of only
+# capping it. A verdict says whether the report's statement of what the
+# configured model indicates is defensible; an indication that changes
+# between captures of the same configuration is not a reliable one.
+# The caps above express missing support and stop at
+# partially_defensible, so on a single-analyst benchmark they cannot
+# tell a repeatable model from one that is not. The downgrade applies
+# after the caps:
+#
+# - worst-case retest "moderately stable" (0.6 <= κ < 0.8): one tier
+#   down (defensible -> partially_defensible -> not_defensible);
+# - worst-case retest "substantively unstable" (κ < 0.6):
+#   not_defensible.
+#
+# An undefined κ keeps the existing cap and is not downgraded: it means
+# the comparison was degenerate, not that verdicts changed. Like the
+# R22 audit cap, the downgrade applies only when `test_retest_run` is
+# marked True; the negative-findings section reports instability
+# either way.
+_DOWNGRADE_ONE_TIER: dict[str, str] = {
+    "defensible": "partially_defensible",
+    "partially_defensible": "not_defensible",
+    "not_defensible": "not_defensible",
+}
+
+
+def _worst_retest(
+    retest_result: dict[str, object],
+) -> tuple[str, float | None, float | None, int | None] | None:
+    """Return (stability_verdict, κ, flip_rate, interval_s) of the worst capture pair.
+
+    Single-interval artifacts return their only pair with interval
+    ``None``. Returns ``None`` when nothing usable is present.
+    """
+    if _retest_is_multi_interval(retest_result):
+        worst = _retest_worst_pair(retest_result)
+        if not isinstance(worst, dict):
+            return None
+        rt = worst.get("retest")
+        if not isinstance(rt, dict):
+            return None
+        interval = worst.get("interval_s")
+        return (
+            str(rt.get("stability_verdict", "")),
+            rt.get("test_retest_kappa"),
+            rt.get("flip_rate"),
+            interval if isinstance(interval, int) else None,
+        )
+    if "stability_verdict" not in retest_result:
+        return None
+    return (
+        str(retest_result.get("stability_verdict", "")),
+        retest_result.get("test_retest_kappa"),  # type: ignore[return-value]
+        retest_result.get("flip_rate"),
+        None,
+    )
+
+
+def _apply_retest_downgrade(
+    verdict: ReportVerdict,
+    claims: ConstructValidityClaims,
+    retest_result: dict[str, object] | None,
+) -> ReportVerdict:
+    """Lower ``verdict`` for retest instability (v0.17.12; see comment above)."""
+    if retest_result is None or not getattr(
+        claims.competing_explanations, "test_retest_run", False
+    ):
+        return verdict
+    worst = _worst_retest(retest_result)
+    if worst is None:
+        return verdict
+    verdict_str, kappa, flip_rate, interval = worst
+    if kappa is None:
+        return verdict
+    rank = _stability_rank(verdict_str)
+    if rank == _STABILITY_RANK["moderately stable"]:
+        new_label = _DOWNGRADE_ONE_TIER[verdict.label]
+        level = "moderately stable"
+    elif rank == _STABILITY_RANK["substantively unstable"]:
+        new_label = "not_defensible"
+        level = "substantively unstable"
+    else:
+        return verdict
+    where = f" at interval {interval}s" if interval is not None else ""
+    flips = (
+        f", {flip_rate * 100:.1f}% of items flipped"
+        if isinstance(flip_rate, (int, float))
+        else ""
+    )
+    line = (
+        f"Test-retest reliability is {level}{where} (worst case; "
+        f"κ = {kappa:+.3f}{flips}): the model's verdicts are not repeatable "
+        f"under the declared configuration, so agreement with the "
+        f"reference is not a reliable indication. "
+    )
+    if new_label == verdict.label:
+        line += f"Verdict already {verdict.label}; no further downgrade."
+        return ReportVerdict(
+            label=verdict.label,
+            one_liner=verdict.one_liner,
+            rationale=[*verdict.rationale, line],
+        )
+    line += (
+        f"Verdict lowered from {verdict.label} to {new_label} "
+        f"({'one tier' if level == 'moderately stable' else 'to the lowest tier'})."
+    )
+    scope = claims.scope.scope
+    if new_label == "not_defensible":
+        one_liner = (
+            f"Mastery claim NOT defensible at scope={scope!r}: "
+            f"test-retest reliability is {level}."
+        )
+    else:
+        one_liner = (
+            f"Mastery claim partially defensible at scope={scope!r}: "
+            f"test-retest reliability is {level}."
+        )
     return ReportVerdict(
-        label="partially_defensible",
-        one_liner=(
-            f"Mastery claim partially defensible at scope={claims.scope.scope!r} — "
-            "see Unaddressed competing explanations."
-        ),
-        rationale=rationale,
+        label=new_label,  # type: ignore[arg-type]
+        one_liner=one_liner,
+        rationale=[*verdict.rationale, line],
     )
 
 
