@@ -822,7 +822,12 @@ def compute_verdict(
             one_liner=one_liner,
             rationale=rationale,
         )
-    elif (len(missing) > len(required) / 2 or not carving_ok) and audit_passes:
+    elif len(missing) > len(required) / 2 or not carving_ok:
+        # Applies whether or not an audit cap fired. A cap is a ceiling:
+        # it may hold a verdict at partially_defensible but must never
+        # lift one. (Before v0.17.12 this branch also required every
+        # audit to pass, so a single-analyst benchmark or a failed
+        # audit turned not_defensible into partially_defensible.)
         verdict = ReportVerdict(
             label="not_defensible",
             one_liner=(
