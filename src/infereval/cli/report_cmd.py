@@ -125,7 +125,11 @@ def _build_decomposition_cells(
     "structure_path",
     type=click.Path(exists=True, dir_okay=False, path_type=Path),
     default=None,
-    help="Optional: structural-coherence report JSON from `infereval structure`.",
+    help=(
+        "Optional: structural-coherence report JSON, written by "
+        "`infereval structure <eta.json> --benchmark <benchmark.json> "
+        "-o <path>`."
+    ),
 )
 @click.option(
     "--sweep",

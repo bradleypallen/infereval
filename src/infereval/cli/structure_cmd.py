@@ -1,12 +1,17 @@
-"""``infereval structure <eta.json> --benchmark <bench.json>``.
+"""``infereval structure <eta.json> --benchmark <bench.json> [-o <out.json>]``.
 
-CLI front-end for :mod:`infereval.structure`. Runs the three structural
-coherence checks against a derived ⟨B, I_M⟩ and prints a human-readable
-report. Phase 2.1 of the construct-validity infrastructure (R13).
+CLI front-end for :mod:`infereval.structure`. Runs the four structural
+coherence checks (containment closure, RSR role consistency, base-case
+stability, thin-margin agreement) against a derived ⟨B, I_M⟩ and prints
+a human-readable report. With ``-o`` it also writes the report as JSON —
+the file ``infereval report --structure`` reads. Phase 2.1 of the
+construct-validity infrastructure (R13), plus the within-run part of R22.
 """
 
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
 import sys
 import textwrap
@@ -20,6 +25,7 @@ from infereval.structure import (
     DEFAULT_THIN_MARGIN_THRESHOLD,
     StructuralCheck,
     run_all_checks,
+    structural_report_to_dict,
 )
 
 log = logging.getLogger(__name__)
@@ -63,17 +69,60 @@ def _format_rate(check: StructuralCheck) -> str:
         "be more permissive."
     ),
 )
+@click.option(
+    "-o",
+    "--output",
+    "output_path",
+    type=click.Path(dir_okay=False, path_type=Path),
+    default=None,
+    help=(
+        "Optional path to persist the structural report as JSON. "
+        "`infereval report --structure` reads this file for the anomaly "
+        "total in section 4, the anomaly list in section 4b and, when the "
+        "claims file marks `structural_check_run`, the structural audit "
+        "cap on the verdict."
+    ),
+)
 def structure_cmd(
     evaluation_path: Path,
     benchmark_path: Path,
     thin_margin_threshold: float,
+    output_path: Path | None,
 ) -> None:
-    """Run the three Phase 2.1 structural coherence checks and print the report."""
+    """Run the four structural coherence checks and print the report.
+
+    With ``-o``, also write the report as JSON for ``infereval report
+    --structure``. The text report is the same with or without it.
+    """
     log.info(
-        "structure.cli.start evaluation=%s benchmark=%s",
+        "structure.cli.start evaluation=%s benchmark=%s "
+        "thin_margin_threshold=%s output=%s",
         evaluation_path,
         benchmark_path,
+        thin_margin_threshold,
+        output_path,
     )
+
+    if output_path is not None:
+        # A capture cannot be regenerated identically, so never write the
+        # report over one of the command's own inputs.
+        out_resolved = output_path.resolve()
+        for label, source in (
+            ("evaluation", evaluation_path),
+            ("benchmark", benchmark_path),
+        ):
+            if out_resolved == source.resolve():
+                log.error(
+                    "structure.cli.output_is_input output=%s input=%s",
+                    output_path,
+                    label,
+                )
+                click.echo(
+                    f"ERROR: --output {output_path} is the {label} input; "
+                    "refusing to overwrite it.",
+                    err=True,
+                )
+                sys.exit(2)
 
     try:
         evaluation = Evaluation.load(evaluation_path)
@@ -98,6 +147,40 @@ def structure_cmd(
     report = run_all_checks(
         evaluation, benchmark, thin_margin_threshold=thin_margin_threshold
     )
+    for check in report.checks:
+        log.info(
+            "structure.cli.check name=%s items_checked=%d items_satisfying=%d "
+            "anomalies=%d anomaly_item_ids=%s",
+            check.name,
+            check.items_checked,
+            check.items_satisfying,
+            len(check.anomalies),
+            [a.item_id for a in check.anomalies],
+        )
+
+    if output_path is not None:
+        # Written before the text report is printed, so a failed write is
+        # reported as an error and not after an apparently complete run.
+        payload = json.dumps(structural_report_to_dict(report), indent=2) + "\n"
+        try:
+            output_path.parent.mkdir(parents=True, exist_ok=True)
+            output_path.write_text(payload, encoding="utf-8")
+        except OSError as exc:
+            log.error(
+                "structure.cli.write_failed output=%s error=%s", output_path, exc
+            )
+            click.echo(
+                f"ERROR: could not write structure report to {output_path}: {exc}",
+                err=True,
+            )
+            sys.exit(2)
+        encoded = payload.encode("utf-8")
+        log.info(
+            "structure.cli.wrote output=%s bytes=%d sha256=%s",
+            output_path.resolve(),
+            len(encoded),
+            hashlib.sha256(encoded).hexdigest(),
+        )
 
     click.echo("structural coherence report")
     click.echo("===========================")
@@ -205,4 +288,9 @@ def structure_cmd(
             f"Structural anomalies: {report.total_anomalies} flagged. "
             "Review the lines above."
         )
-    log.info("structure.cli.done anomalies=%d", report.total_anomalies)
+    log.info(
+        "structure.cli.done evaluation_id=%s benchmark_id=%s anomalies=%d",
+        report.evaluation_id,
+        report.benchmark_id,
+        report.total_anomalies,
+    )

@@ -40,6 +40,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
+from . import __version__
 from .types import Verdict
 
 log = logging.getLogger(__name__)
@@ -116,6 +117,11 @@ class StructuralReport:
     evaluation_id: str
     benchmark_id: str
     checks: tuple[StructuralCheck, ...] = field(default_factory=tuple)
+    thin_margin_threshold: float | None = None
+    """Plurality-margin cutoff the thin-margin check ran with. Recorded
+    so a saved report says which threshold produced its (possibly
+    empty) list of thin agreements; ``None`` on reports built by hand
+    without the thin-margin check."""
 
     @property
     def all_satisfied(self) -> bool:
@@ -368,11 +374,14 @@ def base_case_stability_check(
             )
             # Flag every present base item in the divergent set as an anomaly.
             for b, v in zip(present_bases, verdicts, strict=True):
+                # Sorted names, not a set repr: `-o` writes this string to
+                # a file, which must not vary with the hash seed.
+                others = ", ".join(sorted(str(u) for u in unique - {v}))
                 anomalies.append(
                     StructuralAnomaly(
                         item_id=b.id,
                         expected=f"a single shared verdict across base-inferences on {target_str}",
-                        actual=f"{v} (other base items on this target: {unique - {v}})",
+                        actual=f"{v} (other base items on this target: {others})",
                         explanation=(
                             f"target {target_str} has {len(present_bases)} base-inference "
                             f"items present in the evaluation with verdicts "
@@ -497,7 +506,48 @@ def run_all_checks(
                 evaluation, benchmark, threshold=thin_margin_threshold
             ),
         ),
+        thin_margin_threshold=thin_margin_threshold,
     )
+
+
+def structural_report_to_dict(report: StructuralReport) -> dict[str, object]:
+    """Render :class:`StructuralReport` as a JSON-friendly dict.
+
+    Stable shape — written by ``infereval structure -o <path>`` and read
+    by ``infereval report --structure <path>``. The report renderer uses
+    ``total_anomalies`` and the ``checks`` list: each check's ``name``
+    and ``anomalies``, and each anomaly's ``item_id`` and
+    ``explanation``. The derived values ``total_anomalies``,
+    ``all_satisfied`` and each check's ``rate`` are properties on the
+    dataclasses (so :func:`dataclasses.asdict` omits them); they are
+    written out here for readers of the file.
+    """
+    return {
+        "framework_version": __version__,
+        "evaluation_id": report.evaluation_id,
+        "benchmark_id": report.benchmark_id,
+        "thin_margin_threshold": report.thin_margin_threshold,
+        "all_satisfied": report.all_satisfied,
+        "total_anomalies": report.total_anomalies,
+        "checks": [
+            {
+                "name": check.name,
+                "items_checked": check.items_checked,
+                "items_satisfying": check.items_satisfying,
+                "rate": check.rate,
+                "anomalies": [
+                    {
+                        "item_id": a.item_id,
+                        "expected": a.expected,
+                        "actual": a.actual,
+                        "explanation": a.explanation,
+                    }
+                    for a in check.anomalies
+                ],
+            }
+            for check in report.checks
+        ],
+    }
 
 
 __all__ = [
@@ -509,5 +559,6 @@ __all__ = [
     "containment_closure_check",
     "rsr_role_consistency_check",
     "run_all_checks",
+    "structural_report_to_dict",
     "thin_margin_agreement_check",
 ]
