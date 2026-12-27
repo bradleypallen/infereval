@@ -2,18 +2,21 @@
 
 Within-model analog of κ_F* (the inter-analyst peer baseline): how much
 of the measured model-vs-analyst agreement is shared across replications
-of the same evaluation, vs. how much is run-specific noise. A
-substantively-unstable test-retest κ caps the construct-validity
-verdict at ``partially_defensible`` (the same "ran but didn't pass"
-audit-cap pattern applied for structural anomalies and m<2).
+of the same evaluation, vs. how much is run-specific noise. When the
+claims file marks ``test_retest_run``, a moderately stable test-retest
+κ lowers the construct-validity verdict one tier and a substantively
+unstable one gives ``not_defensible``; an undefined κ caps it at
+``partially_defensible`` (the same "ran but didn't pass" audit-cap
+pattern applied for structural anomalies and m<2).
 
 The methodology framing: an evaluation run once is not a measurement —
 it's a draw from a distribution. Without a re-run there is no way to
 tell whether the headline κ_C is signal or run-specific noise. R22
 ("test-retest reliability is reported and meets the methodology's
-stability criterion") is required at scope >= ``domain_D_as_sampled``;
-at ``items_in_benchmark`` scope the retest is informational, not
-gating.
+stability criterion") is required at scope >= ``domain_D_as_sampled``
+and not required at ``items_in_benchmark`` scope. When the claims file
+marks ``test_retest_run``, an unstable retest lowers the verdict at
+any scope.
 
 The implementation compares two :class:`~infereval.evaluation.Evaluation`
 artifacts against the same benchmark. The framework can audit that the
