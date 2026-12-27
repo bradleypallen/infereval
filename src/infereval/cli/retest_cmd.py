@@ -17,7 +17,9 @@ The emitted :class:`~infereval.retest.RetestResult` is the within-model
 analog of κ_F* (the inter-analyst peer baseline): it quantifies how
 much of the headline κ_C is shared signal across replications, vs.
 how much is run-specific noise. Required at scope ≥
-``domain_D_as_sampled`` per R22; informational at narrower scope.
+``domain_D_as_sampled`` per R22 and not required at narrower scope;
+when the claims file marks ``test_retest_run``, an unstable retest
+lowers the verdict at any scope.
 """
 
 from __future__ import annotations
