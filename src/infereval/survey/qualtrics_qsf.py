@@ -80,6 +80,7 @@ from .render import (
     rationale_prompt,
     render_survey_question,
     sanitize_export_tag,
+    warn_support_wording_not_applied,
 )
 from .session import (
     CONSENT_STATEMENTS_TAG,
@@ -400,6 +401,11 @@ def build_qsf(
         next(iter(resolved_frame_ids), None),
         header_mode,
     )
+    if question_form == "coherence":
+        warn_support_wording_not_applied(
+            benchmark, verification_prompt,
+            frame_id=next(iter(resolved_frame_ids), None), platform="qualtrics",
+        )
     check_units: list[tuple[str, list[str]]] = []
     repeat_units: list[tuple[str, list[str]]] = []
     if assignment is not None:

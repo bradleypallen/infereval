@@ -29,6 +29,8 @@ from infereval.survey.quality import quality_report
 from infereval.survey.qualtrics_csv import (
     FrameMismatchError,
     IncompleteRespondentError,
+    QuestionFormMismatchError,
+    check_question_form,
     merge_respondents,
     parse_qualtrics_csv,
 )
@@ -36,6 +38,8 @@ from infereval.survey.qualtrics_qsf import build_qsf
 from infereval.survey.render import (
     DEFAULT_EXPERTISE_PROMPT,
     SurveyRespondent,
+    check_coherence_survey,
+    declared_support_only_fields,
 )
 from infereval.survey.session import (
     load_assignment,
@@ -149,7 +153,10 @@ def survey_group() -> None:
         "Which logical question to ask. 'support' renders the classic "
         "good/bad/abstain diagnostic-inference question (single-succedent "
         "only). 'coherence' renders the bilateral coherence question at "
-        "any arity; import with the same --question-form to decode."
+        "any arity; import with the same --question-form to decode. A "
+        "benchmark whose verification prompt declares survey_body, "
+        "survey_choices or survey_confidence together with survey_header "
+        "is refused under 'coherence': only 'support' implements them."
     ),
 )
 @click.option(
@@ -350,6 +357,17 @@ def export_cmd(
         try:
             coherence_frame = coherence_frame_for_id(coherence_frame_id)
         except ValueError as exc:
+            click.echo(f"ERROR: {exc}", err=True)
+            sys.exit(2)
+
+    # The benchmark's own case layout, answer labels and confidence rating
+    # exist for the support form only. Refuse a coherence export that would
+    # leave them out, before writing anything.
+    if question_form == "coherence":
+        try:
+            check_coherence_survey(benchmark)
+        except ValueError as exc:
+            log.info("survey.export.refused benchmark=%s reason=%s", benchmark_path, exc)
             click.echo(f"ERROR: {exc}", err=True)
             sys.exit(2)
 
@@ -615,8 +633,10 @@ def _maybe_write_mapping(
     default=None,
     help=(
         "Path to a mapping sidecar from `survey export`. When omitted, "
-        "looked up automatically next to the CSV as "
-        "<csv-stem>.mapping.json (or <output>.mapping.json)."
+        "looked up automatically next to the responses CSV as "
+        "<CSV file name>.mapping.json (responses.csv.mapping.json for "
+        "responses.csv). `survey export` writes the sidecar next to its own "
+        "output, as <output file name>.mapping.json."
     ),
 )
 @click.option(
@@ -683,7 +703,14 @@ def _maybe_write_mapping(
     help=(
         "Which logical question the survey asked. Must match the "
         "--question-form used at export time so the choice cells decode "
-        "correctly (coherence applies the Incoherent→good inversion)."
+        "correctly (coherence applies the Incoherent→good inversion). When "
+        "the mapping sidecar records the question form of the export, a "
+        "different value here is refused; with no sidecar, or one without "
+        "a recorded question form, nothing is compared. A benchmark whose "
+        "verification prompt declares survey_body, survey_choices or "
+        "survey_confidence together with survey_header is refused under "
+        "'coherence', unless the mapping sidecar records that the export "
+        "was made under coherence."
     ),
 )
 @click.option(
@@ -729,6 +756,56 @@ def import_cmd(
     # Google Forms / SurveyMonkey importers can resolve their
     # ``Item N`` column-header anchors via mapping[N-1].
     mapping = _load_mapping_sidecar(mapping_path, responses_path)
+
+    # The sidecar records the question form each row was exported under.
+    # Decoding under the other form would read the answers with the wrong
+    # polarity, so compare before any cell is decoded. With no sidecar, or
+    # one that records no question form, there is nothing to compare and
+    # the cells are decoded under --question-form as before.
+    try:
+        recorded_form = check_question_form(mapping, declared_question_form=question_form)
+    except QuestionFormMismatchError as exc:
+        log.info("survey.import.refused responses=%s reason=%s", responses_path, exc)
+        click.echo(f"ERROR: question form mismatch — {exc}", err=True)
+        sys.exit(2)
+
+    # The benchmark's own answer labels and confidence rating are read only
+    # under support (below), so a coherence import passes over them. When
+    # the sidecar records that the responses were exported under coherence
+    # (by a version that did not yet refuse such an export), they hold
+    # coherence answers: decode them and say what was passed over. With
+    # nothing recorded, the responses may come from the support survey the
+    # benchmark declares (and declared survey_choices that begin with
+    # Coherent / Incoherent / Unclear would decode with the opposite
+    # polarity), so the import is refused, as the export is.
+    if question_form == "coherence":
+        passed_over = declared_support_only_fields(benchmark)
+        if passed_over and recorded_form == "coherence":
+            log.warning(
+                "survey.import.support_fields_not_applied responses=%s benchmark=%s "
+                "fields=%s: the export mapping records question_form=coherence, so the "
+                "answers are decoded as coherence answers; the benchmark's support-only "
+                "survey fields are not read.",
+                responses_path,
+                benchmark.id,
+                ",".join(passed_over),
+            )
+        elif passed_over:
+            try:
+                check_coherence_survey(benchmark)
+            except ValueError as exc:
+                log.info("survey.import.refused responses=%s reason=%s", responses_path, exc)
+                click.echo(f"ERROR: {exc}", err=True)
+                click.echo(
+                    "  Nothing records which question form these responses were collected "
+                    "under (no mapping sidecar was found, or it records none). If they "
+                    "come from a coherence export made by infereval 0.17.12 or earlier, "
+                    "pass that export's mapping sidecar with --mapping (it records "
+                    "question_form=coherence); if that export wrote no sidecar, import "
+                    "them with the version that exported them.",
+                    err=True,
+                )
+                sys.exit(2)
 
     # A support prompt that declares its own survey labels was exported with
     # them; decode those exact labels (good, bad, abstain by position).
@@ -872,14 +949,26 @@ def _load_mapping_sidecar(
 ) -> list[dict[str, object]] | None:
     if mapping_path is not None:
         raw = json.loads(mapping_path.read_text(encoding="utf-8"))
-        return raw if isinstance(raw, list) else None
+        return _mapping_rows(raw, mapping_path)
 
     # Auto-discovery: look next to the CSV.
     auto_candidate = responses_path.with_suffix(responses_path.suffix + ".mapping.json")
     if auto_candidate.is_file():
         log.info("survey.import.mapping_auto_discovered path=%s", auto_candidate)
         raw = json.loads(auto_candidate.read_text(encoding="utf-8"))
-        return raw if isinstance(raw, list) else None
+        return _mapping_rows(raw, auto_candidate)
+    return None
+
+
+def _mapping_rows(raw: object, path: Path) -> list[dict[str, object]] | None:
+    """The sidecar's rows, or ``None`` (with a warning) when it is not a list."""
+    if isinstance(raw, list):
+        return raw
+    log.warning(
+        "survey.import.mapping_ignored path=%s: the file is not a JSON list of rows, "
+        "so nothing in it is read (no item-id mapping, no recorded question form or frame).",
+        path,
+    )
     return None
 
 

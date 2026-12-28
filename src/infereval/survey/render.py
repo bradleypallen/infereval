@@ -234,6 +234,113 @@ def render_context_text(benchmark: Benchmark, item: BenchmarkItem, template: str
     )
 
 
+# ---- Support-only survey fields ---------------------------------------------
+
+SUPPORT_ONLY_SURVEY_FIELDS: tuple[str, ...] = (
+    "survey_body",
+    "survey_choices",
+    "survey_confidence",
+)
+"""Survey fields of a :class:`~infereval.prompts.VerificationPrompt` that only
+the ``support`` question form implements: the case layout (with its listed
+premises), the benchmark's own answer labels, and the confidence rating. The
+coherence form has no counterpart: its body is the template's commit/deny
+rendering, its labels are fixed by the polarity firewall, and it asks no
+rating. A coherence survey therefore refuses a prompt that declares one
+(:func:`check_coherence_survey`) instead of leaving it out unannounced."""
+
+
+def _support_survey_prompt(
+    benchmark: Benchmark, verification_prompt: VerificationPrompt | None
+) -> VerificationPrompt | None:
+    """The support prompt whose survey surface a support survey of
+    ``benchmark`` would render, or ``None`` when it declares none.
+
+    Resolution is the support branch's: an explicit ``verification_prompt``,
+    then the benchmark's binding. A prompt without ``survey_header`` has no
+    survey surface (a support survey ignores its other survey fields too).
+    """
+    from ..prompts import resolve_verification_prompt
+
+    vp = (
+        verification_prompt
+        if verification_prompt is not None
+        else resolve_verification_prompt(benchmark.verification_prompt)
+    )
+    return vp if vp.survey_header is not None else None
+
+
+def declared_support_only_fields(
+    benchmark: Benchmark, verification_prompt: VerificationPrompt | None = None
+) -> list[str]:
+    """The :data:`SUPPORT_ONLY_SURVEY_FIELDS` that the support prompt of
+    ``benchmark`` (or the explicit ``verification_prompt``) declares, in
+    that order. Empty when the prompt has no survey surface."""
+    vp = _support_survey_prompt(benchmark, verification_prompt)
+    if vp is None:
+        return []
+    return [f for f in SUPPORT_ONLY_SURVEY_FIELDS if getattr(vp, f) is not None]
+
+
+def check_coherence_survey(
+    benchmark: Benchmark, verification_prompt: VerificationPrompt | None = None
+) -> None:
+    """Refuse a coherence-form survey that would leave out declared survey fields.
+
+    Raises ``ValueError`` when the support prompt of ``benchmark`` (or the
+    explicit ``verification_prompt``) declares any of
+    :data:`SUPPORT_ONLY_SURVEY_FIELDS`. Called by
+    :func:`render_survey_question` for every coherence question, and by
+    ``infereval survey export`` before anything is written. ``infereval
+    survey import`` calls it too, unless the mapping sidecar records that
+    the responses were exported under ``coherence`` (the import reads the
+    benchmark's own labels and confidence rating only under ``support``).
+    """
+    vp = _support_survey_prompt(benchmark, verification_prompt)
+    if vp is None:
+        return
+    declared = declared_support_only_fields(benchmark, verification_prompt)
+    if declared:
+        raise ValueError(
+            f"verification prompt {vp.id!r} declares {', '.join(declared)}, which only "
+            f"question_form='support' implements; a question_form='coherence' survey "
+            f"of benchmark {benchmark.id!r} would leave "
+            f"{'it' if len(declared) == 1 else 'them'} out. Use question_form='support' "
+            f"for this benchmark's surveys (export and import)."
+        )
+
+
+def warn_support_wording_not_applied(
+    benchmark: Benchmark,
+    verification_prompt: VerificationPrompt | None,
+    *,
+    frame_id: str | None,
+    platform: str,
+) -> None:
+    """Log one warning when a coherence export passes over declared survey wording.
+
+    A support prompt's ``survey_header`` / ``survey_stem`` word the support
+    question; a coherence survey renders its coherence frame's header
+    instead. The exporters call this once per coherence export, so the
+    substitution is logged once and not per item. ``frame_id`` is ``None``
+    when the benchmark has no item, so no header was rendered and nothing
+    is logged.
+    """
+    vp = _support_survey_prompt(benchmark, verification_prompt)
+    if vp is None or frame_id is None:
+        return
+    log.warning(
+        "survey.frame.support_wording_not_applied platform=%s benchmark=%s "
+        "verification_prompt=%s declares survey_header for the support question "
+        "form; question_form=coherence renders the header of coherence frame %s "
+        "instead. Use question_form='support' to ask under the declared wording.",
+        platform,
+        benchmark.id,
+        vp.id,
+        frame_id,
+    )
+
+
 # ---- Question-form-aware survey question (v0.17.4) -------------------------
 
 
@@ -320,6 +427,13 @@ def render_survey_question(
     case shown through the model's own context builders) and
     ``survey_choices`` (labels in the fixed good/bad/abstain order, decoded
     by position on import, so polarity cannot flip).
+
+    Those fields, and ``survey_confidence``, exist for the support form only.
+    Under ``coherence`` a support prompt that declares one (the benchmark's
+    binding, or ``verification_prompt``) raises ``ValueError``
+    (:func:`check_coherence_survey`): the coherence question cannot show
+    them, and leaving them out unannounced would field a different survey
+    than the benchmark declares.
     """
     if question_form == "support":
         if not item.premises:
@@ -391,6 +505,7 @@ def render_survey_question(
     if question_form == "coherence":
         from ..templates import resolve_coherence_frame
 
+        check_coherence_survey(benchmark, verification_prompt)
         frame = (
             coherence_frame
             if coherence_frame is not None
@@ -447,13 +562,23 @@ def verdict_from_choice_text(
     ``choices`` (support form only): the frame's declared
     ``survey_choices``, in the order good, bad, abstain. A cell that equals
     one of them exactly decodes by position; anything else falls back to
-    the first-word rule below.
+    the first-word rule below. Passing ``choices`` with
+    ``question_form="coherence"`` raises ``ValueError``: coherence answers
+    are decoded from the library's own labels only, and ignoring the
+    argument could read a support label that begins with "Coherent" or
+    "Incoherent" with the opposite polarity.
 
     ``support``: ``Good → good``, ``Bad → bad``, ``Abstain → abstain``.
     ``coherence``: the server-side inversion — ``Incoherent → good``,
     ``Coherent → bad``, ``Unclear → abstain`` — so imported ``analyst_verdicts``
     are on the identical good/bad/abstain scale as the model's :math:`E_M`.
     """
+    if choices is not None and question_form == "coherence":
+        raise ValueError(
+            "choices are a support prompt's survey_choices; question_form='coherence' "
+            "decodes only the library's Coherent / Incoherent / Unclear labels. Decode "
+            "with question_form='support', or pass no choices."
+        )
     if choices is not None and question_form == "support":
         for label, verdict in zip(choices, (Verdict.GOOD, Verdict.BAD, Verdict.ABSTAIN),
                                   strict=True):

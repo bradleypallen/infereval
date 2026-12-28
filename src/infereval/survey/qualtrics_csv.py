@@ -325,6 +325,16 @@ class FrameMismatchError(ValueError):
     retest path's refusal to compose across ``question_form``)."""
 
 
+class QuestionFormMismatchError(ValueError):
+    """Raised by :func:`check_question_form` when the question form recorded
+    in the export mapping sidecar conflicts with the form the caller
+    declares, or when the sidecar's rows record conflicting forms.
+
+    The two forms decode answers with opposite polarity (``coherence``
+    reads Incoherent as good), so responses exported under one cannot be
+    decoded under the other."""
+
+
 def merge_respondents(
     benchmark: Benchmark,
     respondents: list[SurveyRespondent],
@@ -540,6 +550,67 @@ def _check_frame_consistency(
         declared_frame_id,
         recorded_id,
     )
+
+
+def check_question_form(
+    mapping: list[dict[str, Any]] | None,
+    *,
+    declared_question_form: str,
+) -> str | None:
+    """The import-side question-form guard: call it before decoding.
+
+    Every exporter writes ``question_form`` on each row of the mapping
+    sidecar. This reads it back and raises
+    :class:`QuestionFormMismatchError` when (a) the rows record conflicting
+    forms, or (b) the recorded form differs from
+    ``declared_question_form``, the form the responses are about to be
+    decoded under.
+
+    When nothing is recorded there is nothing to compare, and the caller
+    decodes under the declared form as before: no sidecar (``mapping`` is
+    ``None``; a Qualtrics export under a default frame with clean item ids
+    writes none), or a sidecar whose rows carry no ``question_form`` (one
+    written before the field existed). The log line records which case
+    applied.
+
+    Returns the recorded form, or ``None`` when nothing is recorded.
+    """
+    recorded: set[str] = set()
+    if mapping is not None:
+        recorded = {
+            row["question_form"]
+            for row in mapping
+            if isinstance(row.get("question_form"), str)
+        }
+    if len(recorded) > 1:
+        raise QuestionFormMismatchError(
+            f"export mapping records conflicting question forms "
+            f"{sorted(recorded)}; responses collected under different question "
+            f"forms cannot be decoded together. Split the artifacts and import "
+            f"each under its own question form."
+        )
+    recorded_form = next(iter(recorded), None)
+    if recorded_form is not None and recorded_form not in ("support", "coherence"):
+        raise QuestionFormMismatchError(
+            f"the export mapping records an unrecognised question_form="
+            f"{recorded_form!r}; expected 'support' or 'coherence'. Nothing was "
+            f"decoded."
+        )
+    if recorded_form is not None and recorded_form != declared_question_form:
+        raise QuestionFormMismatchError(
+            f"the export mapping records question_form={recorded_form!r} but the "
+            f"import declares question_form={declared_question_form!r}; the two "
+            f"forms decode answers with opposite polarity, so nothing was decoded. "
+            f"Import with question_form={recorded_form!r} "
+            f"(--question-form {recorded_form})."
+        )
+    log.info(
+        "survey.import.question_form_guard declared=%s recorded=%s sidecar=%s",
+        declared_question_form,
+        recorded_form,
+        mapping is not None,
+    )
+    return recorded_form
 
 
 def _build_tag_lookup(
