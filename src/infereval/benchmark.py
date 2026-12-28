@@ -581,7 +581,10 @@ class Benchmark(BaseModel):
     title: str | None = None
     domain: str | None = None
     description: str | None = None
-    bearers: dict[str, BearerModel]
+    bearers: dict[str, BearerModel] = Field(min_length=1)
+    """The bearer set :math:`B`, keyed by id. Non-empty, as the formal
+    specification (§1) requires; the JSON schema carries this as
+    ``minProperties: 1``."""
     analysts: list[AnalystModel] = Field(min_length=1)
     context_builders: ContextBuilders = Field(default_factory=ContextBuilders)
     verification_prompt: VerificationPromptOverride | None = None
