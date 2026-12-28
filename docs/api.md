@@ -202,6 +202,10 @@ If you're looking for symbolic notation rather than callables, see the
     options:
       show_root_heading: true
 
+::: infereval.modeling.model_fit_to_dict
+    options:
+      show_root_heading: true
+
 ::: infereval.modeling.ModelFit
     options:
       show_root_heading: true

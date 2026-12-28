@@ -16,7 +16,9 @@ metrics docs pages):
 
 Undefined edge cases are returned as :data:`None` (with a logged
 warning) rather than raised: :math:`\\kappa_F^*` needs :math:`m \\geq 2`
-and non-unanimity; :math:`\\kappa_C` is undefined when
+and analyst ratings that are not all in one class (analysts who agree
+on every item while both classes occur give 1.0); :math:`\\kappa_C` is
+undefined when
 :math:`p_e = 1`; both kappa variants are undefined when the relevant
 substantive subset is empty.
 
@@ -77,8 +79,8 @@ class VerdictDistribution:
     discards. Two items can both collapse to ``E_M = good`` with very different
     evidence strength (5/5 vs. 3/5-with-2-abstain). Surfacing the dispersion
     lets downstream analysis distinguish confident agreements from thin ones
-    (see also :func:`margin_weight` and the
-    :class:`~infereval.structure.ThinMarginAgreementCheck`).
+    (see also :func:`margin_weight` and
+    :func:`~infereval.structure.thin_margin_agreement_check`).
     """
 
     good: int
@@ -424,12 +426,11 @@ def coverage_per_analyst(eta: Evaluation) -> list[float]:
 def consensus_verdict(verdicts: Sequence[Verdict | None]) -> Verdict:
     """Return the analyst consensus :math:`c_i` for one item's verdicts.
 
-    ``good`` if strict majority of analysts
-    say ``good`` (vs. ``bad``); ``bad`` if strict majority say ``bad``;
-    otherwise ``abstain``. Abstain votes do not count toward the majority
-    of either substantive class but contribute to a tie. ``None`` (an
-    analyst who did not rate the item, in an incomplete design) is not a
-    vote.
+    ``good`` or ``bad``, whichever more analysts chose; ``abstain`` when
+    the two counts are equal. An analyst who abstains counts toward
+    neither side, so one ``good`` against two abstentions gives ``good``.
+    ``None`` (an analyst who did not rate the item, in an incomplete
+    design) is not a vote.
     """
     good = sum(1 for v in verdicts if v == Verdict.GOOD)
     bad = sum(1 for v in verdicts if v == Verdict.BAD)
@@ -769,8 +770,10 @@ def inter_analyst_fleiss_per_panel(
 
     Returns a mapping ``panel_name -> κ_F*`` for every panel declared on
     the benchmark. A panel value is ``None`` when the panel has fewer
-    than 2 analysts or when the analysts are unanimous on every item
-    (per the same conditions :func:`inter_analyst_fleiss` honours).
+    than 2 analysts, when no item has every analyst of the panel
+    substantive, or when every rating of the panel on such items falls
+    in one class (the same conditions :func:`inter_analyst_fleiss`
+    honours).
 
     Empty dict if the benchmark is unpanelled. Phase 1.4 of the
     construct-validity infrastructure (R4).
@@ -1266,9 +1269,9 @@ class MetricsReport:
             consumers that want the pre-dispersion shape exactly.
         thin_margin_threshold
             Plurality-margin cutoff for the aggregate-dispersion
-            "thin-margin" count. Default ``0.4`` matches the
-            :class:`~infereval.structure.ThinMarginAgreementCheck`
-            default.
+            "thin-margin" count. Default ``0.4`` matches the default
+            ``threshold`` of
+            :func:`~infereval.structure.thin_margin_agreement_check`.
         """
         out: dict[str, Any] = {
             "n": self.n,

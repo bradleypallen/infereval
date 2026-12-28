@@ -77,8 +77,12 @@ def load_static_evaluation_schema() -> dict[str, Any]:
 def emit_static_schemas() -> None:
     """Regenerate the committed schema files from the current Pydantic models.
 
-    Called by the ``infereval emit-schemas`` developer command and by the
-    drift test (which writes to a tmp path and compares).
+    No ``infereval`` command calls this. Run it by hand after a change to
+    the models, as ``docs/schemas.md`` shows: ``python -c "from
+    infereval.schemas import emit_static_schemas; emit_static_schemas()"``.
+    The drift test (``tests/unit/test_schemas.py``) does not call it
+    either: it compares the committed files with what the models generate
+    now, and names this function when they differ.
     """
     BENCHMARK_SCHEMA_PATH.write_text(
         json.dumps(benchmark_schema(), indent=2, sort_keys=False) + "\n",

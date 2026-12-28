@@ -27,7 +27,7 @@ Each tutorial runs end-to-end without any API key by using the bundled `ReplayPr
 ## Reference
 
 - **API reference**: the docstrings in `src/infereval/*.py` are kept comprehensive and use the notation in the [Glossary](glossary.md). `help(infereval.evaluation.evaluate)` is reliable.
-- **CLI commands** (each has `--help`): `validate`, `describe`, `evaluate`, `metrics`, **`structure`** (v0.4.0), **`model`** (v0.4.1), **`sweep`** (v0.4.2), **`report`** (v0.5.0).
+- **CLI commands** (each has `--help`): `validate`, `describe`, `evaluate`, `metrics`, **`structure`** (v0.4.0), **`model`** (v0.4.1), **`sweep`** (v0.4.2), **`report`** (v0.5.0), **`retest`** (v0.6.0), **`survey`** (v0.9.0; `survey export` and `survey import`), **`audit`** (v0.15.0), **`bearers-import`** (v0.17.0), **`monotonicity`** (v0.17.1).
 - **JSON Schemas** (Draft 2020-12): see [`schemas.md`](schemas.md) for the rendered field reference; the raw files are committed at [`benchmark.schema.json`](https://github.com/bradleypallen/infereval/blob/main/src/infereval/schemas/benchmark.schema.json) and [`evaluation.schema.json`](https://github.com/bradleypallen/infereval/blob/main/src/infereval/schemas/evaluation.schema.json). They are generated from the Pydantic models; a drift test keeps them in sync.
 
 ## Stability

@@ -26,7 +26,7 @@ The requirements derive from the question: *what would need to be true of an eva
 
 - **R1. Documented analyst competence.** The methodology specifies and justifies the criteria by which analysts are selected as competent practitioners in the target domain, with documentation of training, credentials, or other grounds for treating their verdicts as a defensible reference for domain practice. *(Messick, 1989; Cronbach & Meehl, 1955)*
 
-  > **How the framework addresses this:** the benchmark schema's `AnalystModel` carries `id`, `display_name`, and `notes` (a free-form text field) where analyst competence is documented. The framework validates the *presence* of analyst declarations but cannot assess whether the credentials cited are appropriate to the domain. The construct-validity report's claims file makes the analyst-panel composition part of the disclosed methodology.
+  > **How the framework addresses this:** the benchmark schema's `AnalystModel` carries `id`, `display_name`, and `notes` (a free-form text field) where analyst competence is documented. The framework validates the *presence* of analyst declarations but cannot assess whether the credentials cited are appropriate to the domain. The construct-validity report states the number of analysts in its section 1; the claims file does not record the panel, whose composition is disclosed by the benchmark file.
 
 - **R2. Computed and reported inter-analyst baseline.** The methodology computes κ_F*(β) and reports it alongside any agreement statistic involving M, with the baseline meeting the conditions for being defined (m ≥ 2 analysts, analyst ratings not all in one class). *(Fleiss, 1971)*
 
@@ -72,7 +72,7 @@ The requirements derive from the question: *what would need to be true of an eva
   >
   > - **Within-run dispersion** lives in `infereval.metrics.VerdictDistribution` and the corpus-level `AggregateDispersion`. `infereval metrics` surfaces them in JSON output by default. The `--ci` flag on `infereval metrics` reports Politis-Romano subsampling CIs on κ_C and κ_F (benchmark size ≥ 10; subsample size defaults to `round(K^0.7)`). The `--weight-by-margin` flag computes the confidence-weighted κ variants that discount thin-margin agreements.
   > - **A within-run structural check** (`thin_margin_agreement_check`, part of `infereval structure`) flags items where the model agrees with analyst consensus but the agreement is supported by a thin majority over the sampled verdicts — agreements that could flip on a re-run.
-  > - **Across-run reliability** is computed by `infereval retest`, which compares two evaluation JSONs against the same benchmark (the framework validates that `benchmark_hash`, `endorsement_config`, and `paraphrase_variant` all match so retest variability isn't conflated with parameter-change effects). The output `retest-result.json` carries `test_retest_kappa`, per-item `FlippedItem` records (with factor-level annotations when factors are declared), per-item dispersion deltas, and a stability_verdict drawn from a fixed ladder (κ ≥ 0.8 stable; ≥ 0.6 moderately stable; < 0.6 substantively unstable).
+  > - **Across-run reliability** is computed by `infereval retest`, which compares two evaluation JSONs against the same benchmark (the framework validates that `benchmark_hash`, `endorsement_config`, and `paraphrase_variant` all match so retest variability isn't conflated with parameter-change effects; for `coherence` runs that both record a benchmark hash, as every run written by `evaluate` does, the `endorsement_config` comparison leaves out `verification_prompt_id`, which names a prompt such a run does not send). The output `retest-result.json` carries `test_retest_kappa`, per-item `FlippedItem` records (with factor-level annotations when factors are declared), per-item dispersion deltas, and a stability_verdict drawn from a fixed ladder (κ ≥ 0.8 stable; ≥ 0.6 moderately stable; < 0.6 substantively unstable).
   > - The construct-validity report surfaces test-retest κ in section 2 alongside κ_F* / κ_C / κ_F, and surfaces flipped items in section 4b alongside structural anomalies. When `test_retest_run` is asserted, the verdict gate reads every pair of the retest artifact: a pair with undefined κ caps the verdict, and the worst pair with a defined κ can lower it. A retest with undefined κ caps the verdict at `partially_defensible` — the same "ran but didn't pass" audit-cap pattern used for structural anomalies and m<2. Since v0.17.12 an unstable retest lowers the verdict instead of only capping it: a moderately stable retest (0.6 ≤ κ < 0.8) by one tier, a substantively unstable one (κ < 0.6) to `not_defensible`.
   >
   > R22 is verdict-gating at scope ≥ `domain_D_as_sampled`. At `items_in_benchmark` scope the retest is still reported when an artifact is supplied but is not required to render a defensible verdict. This reflects the methodology's posture: at the narrowest scope the analyst is not making generalisation claims, so the reliability check is good practice but not required (a retest marked `test_retest_run=True` still lowers the verdict when it is unstable); at any broader scope, generalising from an unreplicated measurement is not warranted.
@@ -93,7 +93,7 @@ The requirements derive from the question: *what would need to be true of an eva
 
 - **R20. Disclosure of all analyst-supplied choices.** The methodology reports B, δ, ctx_Γ, ctx_Δ, the verification prompt, the analyst-pool composition, the construction procedure for β, the sampling and aggregation choices for E_M, and any other free parameters, so that the measurement is reproducible and the carving is visible to anyone evaluating the mastery claim. *(Mitchell et al., 2019; Gebru et al., 2021; Pineau et al., 2021)*
 
-  > **How the framework addresses this:** the benchmark and evaluation JSON schemas carry B, δ, the context builders, the verification prompt, the analyst panel, `construction_metadata`, `references`, and `paraphrase_variant`. `infereval describe` surfaces every declared choice; the construct-validity report lists them under the disclosed-methodology section.
+  > **How the framework addresses this:** the benchmark and evaluation JSON schemas carry B, δ, the context builders, the verification prompt, the analyst panel, `construction_metadata`, `references`, and `paraphrase_variant`. `infereval describe` surfaces every declared choice. The construct-validity report names the evaluation, the benchmark and the model in its section 1 and does not list the other choices; they are read from the benchmark and evaluation files published with it.
 
 ### Tier 2: necessary for a defensible mastery claim
 
@@ -185,7 +185,7 @@ The methodology runs in nine phases. The framework handles phases 1–7; phases 
 | 7 | Publish artifacts | reproducible JSON + hashes | host & cite |
 | 8 | Stand behind the claim | nothing — interpretation is yours | argue the case in your write-up |
 
-The two demos bundled with the framework illustrate the workflow at different scales: the **stop-sign cross-family experiment** (`examples/stop_sign/`, with results at `experiments/results/stop_sign/`) is the minimal end-to-end shape — 4 items, 1 analyst panel, paper-aligned. The **pulmonology benchmark** (`examples/pulmonary_edema/`, with results at `experiments/results/pulmonology/`) is the more elaborate construction — 20 bearers, 30 items, factorial design, RSR-targeted structure, and a 6-model multi-family run. Concrete cross-family capture results land in those directories after the v0.16.0 fresh re-capture completes (see `KNOWN_ISSUES_v0.14.0.md`).
+The two demos bundled with the framework illustrate the workflow at different scales: the **stop-sign cross-family experiment** (`examples/stop_sign/`, with results at `experiments/results/stop_sign/`) is the minimal end-to-end shape — 4 items, 1 analyst panel, paper-aligned. The **pulmonology benchmark** (`examples/pulmonary_edema/`, with results at `experiments/results/pulmonology/`) is the more elaborate construction — 20 bearers, 30 items, RSR-targeted structure, and a 6-model multi-family run. The cross-family capture results are committed in those directories and written up in `experiments/results/stop_sign_2026-06-09.md` and `experiments/results/pulmonology_2026-06-09.md`.
 
 ### Phase 0: Plan the experiment
 
@@ -199,7 +199,9 @@ Get the design right before you write any code.
 
 - **`items_in_benchmark`** — the narrowest. You claim mastery of the specific implications listed in β; you don't generalise to D, much less beyond. Required: structural coherence + sensitivity sweep. Appropriate for demonstration-stage work.
 - **`domain_D_as_sampled`** — middle. You claim mastery of D as represented by β's coverage. Requires the above plus paraphrase robustness, cross-panel agreement, held-out items, **and test-retest reliability (R22)**.
-- **`general_capacity`** — broadest. You claim mastery of inferential reasoning as a general capacity. Requires all of the above plus training-data separation, cross-domain comparison, and replication. Also requires R19 (carving-indexed framing of in-principle claims) to be acknowledged with non-empty notes, or the report's verdict auto-downgrades to `not_defensible` regardless of the rest.
+- **`general_capacity`** — broadest. You claim mastery of inferential reasoning as a general capacity. Requires all of the above plus training-data separation, cross-domain comparison, and replication.
+
+Both scopes beyond `items_in_benchmark` also require R19 (carving-indexed framing of in-principle claims) to be acknowledged with non-empty notes, or the report's verdict auto-downgrades to `not_defensible` regardless of the rest.
 
 Pick the narrowest scope that does the work your write-up needs. Broader scopes look more ambitious but make you do strictly more checks. Most demonstration projects should pick `items_in_benchmark` and earn `domain_D_as_sampled` only after the second analyst panel and the test-retest comparison are in place.
 
@@ -218,7 +220,7 @@ infereval validate path/to/benchmark.json
 infereval describe path/to/benchmark.json
 ```
 
-`describe` shows you the summary including factorial-design population, paraphrase variants, analyst panels with per-panel κ_F* + cross-panel κ_C when ≥ 2 panels, and construction-provenance counts. Fix the JSON before going further if it doesn't show what you intended.
+`describe` shows you the summary including factorial-design population, paraphrase variants, analyst panels with per-panel κ_F* (plus cross-panel κ_C when exactly two panels are declared), and construction-provenance counts. Fix the JSON before going further if it doesn't show what you intended.
 
 ### Phase 2: Run the evaluation (twice)
 
@@ -315,15 +317,16 @@ infereval structure out/myexpt-eta-A.json \
   -o out/structure-report.json
 ```
 
-Four checks fire: containment closure, RSR role consistency, base-case stability, and thin-margin agreement (the within-run R22 companion — flags items where the model agrees with analyst consensus but the agreement is supported by a thin majority over the sampled verdicts and could flip on a re-run). `--thin-margin-threshold` defaults to 0.4 (catches 3/5 agreements; let 4/5 through as confident). If your scope is `items_in_benchmark` or higher, you must run this check before the report verdict can be defensible.
+Four checks fire: containment closure, RSR role consistency, base-case stability, and thin-margin agreement (the within-run R22 companion — flags items where the model agrees with analyst consensus but the agreement is supported by a thin majority over the sampled verdicts and could flip on a re-run). `--thin-margin-threshold` defaults to 0.4, and an agreement is flagged when its plurality margin is strictly below the threshold: with five samples, a 3-to-2 split (margin 0.2) is flagged, and a 3-1-1 split (margin exactly 0.4) and a 4-to-1 split (margin 0.6) pass. The command prints its report; `-o` also writes it as JSON, which is the file `infereval report --structure` reads in Phase 6. If your scope is `items_in_benchmark` or higher, you must run this check before the report verdict can be defensible.
 
 **3.3 Factor-effects model — `infereval model` (R7, R12).**
 
 ```bash
-infereval model out/myexpt-eta-A.json --benchmark path/to/benchmark.json
+infereval model out/myexpt-eta-A.json --benchmark path/to/benchmark.json \
+  -o out/model-fit.json
 ```
 
-Fits a fixed-effects logistic regression of agreement on the declared factor levels with item-clustered standard errors. Per-factor joint Wald tests + per-level coefficients. Read the per-factor row to tell whether the design factor explains significant variance in agreement.
+Fits a fixed-effects logistic regression of agreement on the declared factor levels with item-clustered standard errors. Per-factor joint Wald tests + per-level coefficients. Read the per-factor row to tell whether the design factor explains significant variance in agreement. The command prints its tables; `-o` also writes the fit as JSON, which is the file `infereval report --model-fit` reads in Phase 6.
 
 **3.4 Sensitivity sweep — `infereval sweep` (R11).**
 
@@ -334,7 +337,7 @@ infereval sweep path/to/benchmark.json \
   --out-dir out/sweep_n_samples/
 ```
 
-Runs the benchmark four times — once with each value — and bundles the metrics into `sweep-summary.json`. The console output ends with a stability verdict ("κ_C range = 0.012; agreement is stable" / "moderately sensitive" / "varies substantively"). Run sweeps over parameters whose choice you can't justify a priori. Note: `sweep` measures sensitivity to *parameter changes*; `retest` measures sensitivity to *re-running with no changes*. They answer different questions and both belong in a complete construct-validity argument.
+Runs the benchmark four times — once with each value — and bundles the metrics into `sweep-summary.json`. The console output includes a stability verdict ("κ_C range = 0.012; agreement is stable" / "moderately sensitive" / "varies substantively"). Run sweeps over parameters whose choice you can't justify a priori. Note: `sweep` measures sensitivity to *parameter changes*; `retest` measures sensitivity to *re-running with no changes*. They answer different questions and both belong in a complete construct-validity argument.
 
 ### Phase 4: Cross-panel + replication (the research-program part)
 
@@ -359,7 +362,7 @@ This produces a stub with every required field present and `FILL IN` placeholder
 - **R18 — Constitution vs evidence:** `evidence_of_mastery` is the standard scientific posture (high κ_C is evidence supporting a deeper claim). `constitutive_of_mastery` is Brandom's structural-behavioural reading (agreement plus structural coherence *is* mastery in the inferentialist sense).
 - **R19 — Carving acknowledgement:** at `items_in_benchmark` scope, leave `acknowledges_carving_indexed=false`. At broader scopes you **must** set it true AND write non-empty `notes` explaining the carving, or the verdict auto-downgrades.
 - **R4, R8, R9, R11, R13, R14, R15, R22 — Competing-explanation checks:** mark `true` only for checks you actually ran (`structural_check_run`, `sensitivity_sweep_run`, `paraphrase_sweep_run`, `cross_panel_check_run`, `independent_reference_panel_used`, `held_out_items_used`, `training_data_separation_verified`, `cross_domain_comparison_run`, `replication_attempted`, `test_retest_run`). Lying here makes the entire report dishonest; the framework can't detect dishonesty but readers will.
-- **R22 second leg — Identity criterion (`reliability.identity_criterion`):** fill in the criterion you decided on at Phase 0.6. Framework-substantiated booleans (`same_benchmark_hash`, `same_endorsement_config`, `same_paraphrase_variant`) typically stay `True` — the parity check on `infereval retest` mechanically verifies them. Analyst-substantiated booleans (`same_provider_model_id`, `cross_update_identity_asserted`, `same_scaffolding`) are the substantive commitments — set them honestly based on what you know about the provider and the run window. `unverifiable_caveats` documents what you're committing to without framework backup (e.g. provider snapshot-fingerprint absence on Anthropic, with reasoning for why cross-update identity is nonetheless reasonable to assert). `rationale` is the one-to-three-sentence justification of why these are the right individuation choices. **At scope ≥ `domain_D_as_sampled` with `test_retest_run=True`, the verdict gate requires the criterion to be declared with a non-empty rationale or it caps to `partially_defensible`** — same shape as the R19 carving-acknowledgement gate.
+- **R22 second leg — Identity criterion (`reliability.identity_criterion`):** fill in the criterion you decided on at Phase 0.6. Framework-substantiated booleans (`same_benchmark_hash`, `same_endorsement_config`, `same_paraphrase_variant`) typically stay `True` — the parity check on `infereval retest` mechanically verifies them (for `coherence` runs it compares `endorsement_config` without `verification_prompt_id`). Analyst-substantiated booleans (`same_provider_model_id`, `cross_update_identity_asserted`, `same_scaffolding`) are the substantive commitments — set them honestly based on what you know about the provider and the run window. `unverifiable_caveats` documents what you're committing to without framework backup (e.g. provider snapshot-fingerprint absence on Anthropic, with reasoning for why cross-update identity is nonetheless reasonable to assert). `rationale` is the one-to-three-sentence justification of why these are the right individuation choices. **At scope ≥ `domain_D_as_sampled` with `test_retest_run=True`, the verdict gate requires the criterion to be declared with a non-empty rationale or it caps to `partially_defensible`** — same shape as the R19 carving-acknowledgement gate.
 
 > **Caveat on self-report fields.** `held_out_items_used` and `training_data_separation_verified` are currently self-report: the framework does not cross-check them against the per-item `construction_metadata` that should substantiate them. Honesty in setting these booleans is the substantive audit.
 >
@@ -379,7 +382,7 @@ infereval report \
   -o report.md
 ```
 
-(All `--structure` / `--sweep` / `--model-fit` / `--retest` inputs are optional; supply whichever you ran. Missing inputs show as `NOT SUPPLIED` in the Evidence section.)
+(All `--structure` / `--sweep` / `--model-fit` / `--retest` inputs are optional; supply whichever you ran. Missing inputs show as `NOT SUPPLIED` in the Evidence section. A `--structure` file that has no `checks` list, or that is not JSON, is refused with an error and exit code 2, and no report is written; pass the file that `infereval structure -o` wrote in Phase 3.2.)
 
 The report has seven sections:
 
@@ -398,7 +401,7 @@ The report has seven sections:
 **The summary verdict** is deterministic from claims + artifacts:
 
 - **✅ Defensible** — all required checks for the declared scope are marked run; carving acknowledged + documented when scope is broader than `items_in_benchmark`; no audit cap fires; and, with `test_retest_run=True`, no supplied retest is moderately stable or substantively unstable.
-- **⚠️ Partially defensible** — some required checks missing; OR an audit cap fires (structural anomalies present despite `structural_check_run=True`; single-analyst benchmark at `items_in_benchmark` scope; a retest with undefined κ despite `test_retest_run=True`; an undeclared identity criterion at scope ≥ `domain_D_as_sampled` with `test_retest_run=True`); OR a moderately stable retest lowers an otherwise defensible verdict one tier.
+- **⚠️ Partially defensible** — some required checks missing; OR an audit cap fires (structural anomalies present despite `structural_check_run=True`; single-analyst benchmark at `items_in_benchmark` scope; a retest with undefined κ despite `test_retest_run=True`; an undeclared identity criterion at scope ≥ `domain_D_as_sampled` with `test_retest_run=True`); OR a moderately stable retest lowers an otherwise defensible verdict one tier. For that retest cap, a result or pair with no κ counts as undefined whatever its `stability_verdict` says, and so does one whose `stability_verdict` is not recognised as stable, moderately stable or substantively unstable, as can happen in a file that `infereval retest` did not write.
 - **❌ Not defensible** — majority of required checks missing, or carving not acknowledged or not documented at scope ≥ `domain_D_as_sampled` (an audit cap is a ceiling and never lifts this); OR, with `test_retest_run=True`, a substantively unstable retest, or a moderately stable one on a verdict already at partially defensible.
 
 ### Phase 7: Publish the artifacts
@@ -419,7 +422,7 @@ Writing up the result is yours alone. Three discipline points the framework's ou
 
 | Requirement | Current posture | How addressed |
 |---|---|---|
-| R1 documented analyst competence | Partial | Free-text `notes` field; presence validated, content is analyst's responsibility |
+| R1 documented analyst competence | Partial | Free-text `notes` field (optional; the validator requires at least one analyst, not the notes); content is analyst's responsibility |
 | R2 inter-analyst baseline | Full | `inter_analyst_fleiss` (all-analyst default in v0.7.0+), `inter_analyst_fleiss_per_panel` for the per-panel breakdown; report section 2 renders both on panelled benchmarks |
 | R3 baseline-relative framing | Full | κ_F* surfaced alongside κ_C / κ_F in every report surface |
 | R4 independent reference | Full (tooling); research-program (recruitment) | `cross_panel_kappa`, `inter_analyst_fleiss_per_panel` |
@@ -455,7 +458,7 @@ Third, **R8, R9, R14, and the institutional half of R15 remain partial or resear
 The framework's posture: make the work *cheap enough to do*, and make *undeclared skipping* expensive. The infrastructure handles the bookkeeping that would otherwise make construct validity prohibitively costly (factorial validation, paraphrase cycling, structural checks, dispersion surfacing, retest comparison, report generation); the report structure makes any skip part of the public record, visible to readers who can then weigh whether the missing check matters for the claim being made. **Skipping is permitted; pretending you didn't skip is not.** The cost of skipping is reputational rather than mechanical — the framework cannot stop a determined analyst from publishing whatever they want, but it can refuse to certify a defensible verdict on top of undeclared gaps, and it can make those gaps visible in the artifacts the analyst publishes alongside the claim. For a methodology aimed at supporting publishable mastery claims, reputational cost mediated by documentation is real cost. The asymmetry plays out at three concrete places:
 
 1. **Validation refuses bad designs.** The factorial-design validator rejects under-populated benchmarks; the panel validator rejects partial-panel benchmarks; the claims file rejects missing required fields; `infereval retest` rejects pairs whose configurations differ in ways that would conflate retest variability with parameter effects.
-2. **Reports refuse strong claims without evidence.** The construct-validity report deterministically downgrades the verdict when required checks are missing; at `scope=general_capacity` it requires acknowledged + documented carving (R19) or auto-downgrades to `not_defensible`; if `test_retest_run` is asserted and the supplied retest is substantively unstable, the verdict is `not_defensible` regardless of how many other checks ran (a moderately stable retest lowers it one tier).
+2. **Reports refuse strong claims without evidence.** The construct-validity report deterministically downgrades the verdict when required checks are missing; at any scope beyond `items_in_benchmark` it requires acknowledged + documented carving (R19) or auto-downgrades to `not_defensible`; if `test_retest_run` is asserted and the supplied retest is substantively unstable, the verdict is `not_defensible` regardless of how many other checks ran (a moderately stable retest lowers it one tier).
 3. **Suppression is visible.** `--suppress-negatives` documents itself in the report header AND downgrades the verdict one tier. Hiding evidence is itself flagged as a negative construct-validity signal.
 
 The research program still has to do the studies. The framework can make it harder to publish a mastery claim without them. That's the right place for a measurement tool to land — taking construct validity seriously without pretending to settle it.

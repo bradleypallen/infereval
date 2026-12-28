@@ -59,8 +59,10 @@ A survey must ask the **same** logical question the model is evaluated under, or
 ```sh
 infereval survey export benchmark.json -o survey.qsf --question-form coherence
 # … collect responses …
-infereval survey import benchmark.json responses.csv -o benchmark_with_analysts.json --question-form coherence
+infereval survey import benchmark.json -r responses.csv -o benchmark_with_analysts.json --question-form coherence
 ```
+
+`survey import` checks this where the export left a record. Every exporter writes the question form on each row of the mapping sidecar (see *The `mapping.json` sidecar* below). When the import reads a sidecar that records a question form, it compares that form with `--question-form` before it decodes any answer. On a mismatch it stops with an error and exit code 2 and writes nothing, and it does the same when the rows record two different forms. When no form is recorded, nothing is compared and the answers are decoded under `--question-form`: that is the case when the import reads no sidecar, and when the sidecar's rows carry no `question_form`, as in a sidecar written before the field existed.
 
 ## Survey frames
 
@@ -103,6 +105,8 @@ A support prompt that declares a `survey_header` can also set how each case and 
 
 Both only change what respondents see; the model's prompt is unaffected.
 
+Both belong to the `support` form, as does the confidence rating below: a `coherence` survey implements none of `survey_body`, `survey_choices` and `survey_confidence`. When a prompt with a `survey_header` declares any of them, `survey export --question-form coherence` stops with an error that names the fields and exit code 2, before anything is written. `survey import --question-form coherence` stops in the same way, with one exception: when the mapping sidecar records that the responses were exported under `coherence`, as an export made before v0.17.13 can, the answers are decoded as coherence answers and one `survey.import.support_fields_not_applied` warning is logged. Without that record the import is refused, and such responses have to be imported with the version that exported them. The prompt's `survey_header` and `survey_stem` are not refused: a coherence survey shows its coherence frame's header (see [Resolution order](#resolution-order)), and the export logs one `survey.frame.support_wording_not_applied` warning.
+
 ### Confidence rating
 
 A support prompt with a `survey_header` can also ask for a confidence rating after each verdict:
@@ -118,6 +122,7 @@ A support prompt with a `survey_header` can also ask for a confidence rating aft
 - **Labels.** At least two distinct labels, least confident first.
 - **Import.** `survey import` reads each rating as the 1-based position of its label and stores it in the merged benchmark's `analyst_confidences`, aligned with `analyst_verdicts`. An unknown label is an error. Analysts without a rating (earlier analysts, or a blank cell) get `null`.
 - **Hash.** Benchmarks without ratings keep their canonical hash: `analyst_confidences` is omitted when unset.
+- **Question form.** `support` only. A `coherence` export of a benchmark whose prompt declares a rating is refused, and so is a `coherence` import, with the one exception described under [Case text and answer labels](#case-text-and-answer-labels).
 
 The rating is never shown to the model and does not enter any agreement statistic.
 
@@ -348,8 +353,11 @@ Then:
 infereval survey import examples/pulmonary_edema/benchmark.json \
     -r google-forms-responses.csv \
     -o examples/pulmonary_edema/benchmark-with-clinicians.json \
-    --platform google_forms
+    --platform google_forms \
+    --mapping recruit.gs.mapping.json
 ```
+
+The export wrote `recruit.gs.mapping.json` beside `recruit.gs`. A Google Forms import needs it to match the form's columns to the benchmark's items, and it is not found by itself unless it sits beside the responses file under that file's name (see *The `mapping.json` sidecar* below).
 
 ## SurveyMonkey
 
@@ -394,8 +402,11 @@ Export the CSV from SurveyMonkey: **Analyze Results → Export → Original View
 infereval survey import examples/pulmonary_edema/benchmark.json \
     -r surveymonkey-responses.csv \
     -o examples/pulmonary_edema/benchmark-with-clinicians.json \
-    --platform surveymonkey
+    --platform surveymonkey \
+    --mapping surveymonkey-response.json.mapping.json
 ```
+
+As with Google Forms, the import needs the sidecar the export wrote beside its output file.
 
 ## Multi-respondent batching
 
@@ -410,9 +421,11 @@ To filter to a single respondent (useful for piloting), pass `--respondent <Resp
 
 ## The `mapping.json` sidecar
 
-When any benchmark item id contains characters outside `[A-Za-z0-9_]` (hyphens, slashes, spaces, …), the exporter hashes the id into a `sha8` prefix and writes a sidecar `mapping.json` next to the exported artifact. The importer auto-discovers this sidecar; you only need to pass `--mapping` explicitly if you've moved it.
+When any benchmark item id contains characters outside `[A-Za-z0-9_]` (hyphens, slashes, spaces, …), the exporter hashes the id into a `sha8` prefix and writes a sidecar `mapping.json` next to the exported artifact, named after it (`recruit.qsf.mapping.json` for `recruit.qsf`). The importer reads the sidecar you name with `--mapping`. Without the option it looks next to the responses CSV for a file named after the CSV (`responses.csv.mapping.json` for `responses.csv`), so copy the sidecar there under that name or pass `--mapping`.
 
-For benchmarks with clean ids (the common case: `c1`, `pulm_001`, …), no sidecar is written and `--mapping` is unnecessary.
+For benchmarks with clean ids (the common case: `c1`, `pulm_001`, …), a Qualtrics export under a default frame (`default-v1` or `thin-v1`) and the default header mode writes no sidecar, and `--mapping` is unnecessary. Google Forms and SurveyMonkey exports always write one.
+
+Each row of the sidecar also records the `question_form` the item was exported under. `survey import` reads it before decoding any answer: it refuses to import under another question form (see *Question form* above), and it decides by it whether a `coherence` import of a benchmark with support-only survey fields can go ahead (see [Case text and answer labels](#case-text-and-answer-labels)). A sidecar the import does not read is not checked.
 
 ## Schema impact
 

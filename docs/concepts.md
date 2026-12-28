@@ -50,7 +50,7 @@ Both `ctx_Γ` and `ctx_Δ` are configurable per benchmark (template or Python-pl
 
 ### The endorsement function `E_M`
 
-For each candidate inference `⟨Γ, Δ⟩` (a premise set `Γ` ⊆ B and a conclusion set `Δ` ⊆ B), the framework constructs a **verification prompt**:
+For each candidate implication `⟨Γ, Δ⟩` (a premise set `Γ` ⊆ B and a conclusion set `Δ` ⊆ B), the framework constructs a **verification prompt**:
 
 ```
 [system] You are evaluating whether an inference from premises to a
@@ -58,14 +58,14 @@ For each candidate inference `⟨Γ, Δ⟩` (a premise set `Γ` ⊆ B and a conc
 [system] Answer with exactly one of: GOOD, BAD, ABSTAIN. No other text.
 [system] GOOD means the conclusion follows from the premises in everyday reasoning.
 [system] BAD means the premises do not support the conclusion.
-[system] ABSTAIN means the question is ill-formed or you cannot judge.
+[system] ABSTAIN means the question is ill-formed, ambiguous, or you cannot judge.
 
 [user]   Premises: a is a stop sign and it is nighttime
 [user]   Conclusion: a is red
 [user]   Verdict:
 ```
 
-`M` is sampled `n_samples` times at the configured temperature. Each response is parsed for the first `GOOD`/`BAD`/`ABSTAIN` token (case-insensitive). Unparseable responses become `abstain`. The `n_samples` per-sample verdicts are aggregated by **majority vote** with a configurable tie-break (default `abstain` — conservative).
+`M` is sampled `n_samples` times at the configured temperature. Each response is parsed for a `GOOD`/`BAD`/`ABSTAIN` token (case-insensitive): the last one that follows a `Verdict:` marker or stands alone on the final line of a multi-line response, and otherwise the first one in the response. Unparseable responses become `abstain`. The `n_samples` per-sample verdicts are aggregated by **majority vote** with a configurable tie-break (default `abstain` — conservative).
 
 The result is `E_M(⟨Γ, Δ⟩) ∈ {good, bad, abstain}`. That's the endorsement function — the methodology's link between the abstract inferential structure and the concrete model.
 
@@ -82,7 +82,7 @@ Once you have `E_M`, the derived **implication frame** for `M` is the pair `⟨B
 
 Two things to notice:
 
-- **Containment is built in.** Any implication where the premise set and conclusion set share a bearer is in `I_M` for free, regardless of what `M` says. This makes `⟨B, I_M⟩` a well-formed implication frame in the Hlobil–Brandom sense from the start.
+- **Containment is built in.** Any implication where the premise set and conclusion set share a bearer is in `I_M` for free, regardless of what `M` says. Hlobil and Brandom's definition of an implication frame (see the [formal specification](formal_specification.md)) does not require this: by the definition, any `I ⊆ ℘(B) × ℘(B)` gives a frame. After the definition they add two assumptions, `⟨∅, ∅⟩ ∉ I` and `⟨B, B⟩ ∈ I`. `I_M` meets both: the first by the stipulation above, the second by clause i, as long as `B` has at least one bearer.
 - **The frame is lazy.** The full `I_M ⊆ ℘(B) × ℘(B)` is exponential in `|B|` and the framework never materializes it. The `DerivedFrame` class lets you query membership for any particular `⟨Γ, Δ⟩` via the iff above.
 
 `⟨B, I_M⟩` is the formal object the methodology builds. It's the analyst's window into `M`'s inferential behavior, in a form the Hlobil–Brandom machinery can act on.
@@ -117,7 +117,7 @@ From `η`, three load-bearing metrics:
 
 **Coverage** `cov(η) = |{ i : E_M(I_i) ≠ abstain }| / n`. The rate at which `M` takes a substantive position. Per-analyst coverage `cov_j(η)` is the analog for analyst `j`.
 
-**Cohen's kappa** `κ_C(η, r)`. Agreement between `M` and a reference verdict function `r`, corrected for chance, restricted to items where both are substantive. The reference is most commonly the **analyst consensus** `c_i` (majority of analysts; abstain on tie), but can also be any single analyst's column.
+**Cohen's kappa** `κ_C(η, r)`. Agreement between `M` and a reference verdict function `r`, corrected for chance, restricted to items where both are substantive. The reference is most commonly the **analyst consensus** `c_i` (`good` or `bad`, whichever more analysts chose; abstain on tie), but can also be any single analyst's column.
 
 **Fleiss' kappa** `κ_F(η)`. Agreement across all annotators when `M` is treated as the `(m+1)`th annotator. Same chance correction. **Inter-analyst Fleiss** `κ_F*(β)` is the analog over analyst verdicts alone — the **baseline** `M`'s `κ_F` should be compared against: the analysts' agreement with one another before `M` is in the picture.
 
@@ -151,7 +151,7 @@ Each metric returns `None` (with a logged warning) rather than raising when unde
               │      ↓         ↓          ↓       ↓    │
               │   κ_C / κ_F   RSR + cov. factor   κ_C  │
               │   κ_F* by    coherence  effects  range │
-              │   panel      checks     (Wald)  stab.  │
+              │   tag        checks     (Wald)  stab.  │
               │      └────────┴──────────┴───────┘     │
               │                  ↓                     │
               │             infereval report           │
@@ -171,7 +171,7 @@ Each metric returns `None` (with a logged warning) rather than raising when unde
               └─────────────────────────────────────────┘
 ```
 
-The four analytical commands (`metrics`, `structure`, `model`, `sweep`) all consume the evaluation JSON; their outputs are the inputs to `report`, which combines them with the analyst's claim declarations into a structured Markdown report with a deterministic mastery verdict. The construct-validity workflow document ([`construct_validity.md`](construct_validity.md)) walks all of this end-to-end.
+The diagram simplifies two things. First, of the four analytical commands, `metrics`, `structure` and `model` read the evaluation JSON, but `sweep` does not: it reads the benchmark and runs its own evaluations, one per value of the swept parameter. Second, `report` does not read what `metrics` prints. It reads the evaluation, the benchmark and the analyst's claims file, and computes the agreement metrics itself. It takes further results as optional JSON files: the structure report (`structure -o`), the sweep summary, a model fit (`model -o`) and a test-retest result. From these it produces a structured Markdown report with a deterministic mastery verdict. The construct-validity workflow document ([`construct_validity.md`](construct_validity.md)) walks all of this end-to-end.
 
 ## What the methodology buys you (and what it doesn't)
 
