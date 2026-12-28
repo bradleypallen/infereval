@@ -27,19 +27,21 @@ flowchart TB
     ETA --> METRICS["infereval metrics"]
     ETA --> STRUCT["infereval structure"]
     ETA --> MODEL["infereval model"]
-    ETA --> SWEEP["infereval sweep"]
+    BENCH --> SWEEP["infereval sweep<br/>one evaluation of M per swept value"]
+    M -.-> SWEEP
 
-    METRICS --> MET_OUT["cov · κ_C · κ_F · κ_F*<br/>by-tag · by-rsr-target<br/>per-panel · cross-panel"]
-    STRUCT --> STR_OUT["Containment<br/>RSR role consistency<br/>base-case stability"]
+    METRICS --> MET_OUT["cov · κ_C · κ_F · κ_F*<br/>by-tag · by-rsr-target"]
+    STRUCT --> STR_OUT["containment closure<br/>RSR role consistency<br/>base-case stability<br/>thin-margin agreement"]
     MODEL --> MOD_OUT["per-factor Wald<br/>per-level coefficients<br/>pseudo-R²"]
-    SWEEP --> SWP_OUT["κ_C range across<br/>swept parameter<br/>stability verdict"]
+    SWEEP --> SWP_OUT["sweep-summary.json<br/>κ_C range across swept parameter<br/>stability verdict"]
 
-    CLAIMS["claims.json<br/>mastery_sense · scope · constitution<br/>carving · competing_explanations"] --> REPORT
-    MET_OUT --> REPORT
+    CLAIMS["claims.json<br/>mastery_sense · scope · constitution<br/>carving · competing_explanations · reliability"] --> REPORT
+    ETA --> REPORT
+    BENCH --> REPORT
     STR_OUT --> REPORT
     MOD_OUT --> REPORT
     SWP_OUT --> REPORT
-    REPORT["infereval report"] --> RENDER["construct-validity report (Markdown)<br/>5-tier deterministic verdict"]
+    REPORT["infereval report"] --> RENDER["construct-validity report (Markdown)<br/>deterministic verdict, three labels"]
 ```
 
 ## Layer-by-layer tour
@@ -85,27 +87,39 @@ Outputs:
 
 ### Layer 4 — the four analytical commands
 
-All four take `η` (and usually `β`) and emit JSON. They're designed to
-compose: each addresses a distinct construct-validity axis, and the
-report (layer 5) consumes all four together.
+`metrics`, `structure` and `model` take `η` (and usually `β`). `sweep`
+takes `β` and a provider and runs its own evaluations, one per swept
+value. Each addresses a distinct construct-validity axis. `structure`
+and `model` (each with `-o`) and `sweep` write JSON files that the report
+(layer 5) reads.
+`metrics` prints text, Markdown or JSON (`--format`); the report does not
+read its output and computes the agreement metrics itself.
 
 | Command | Question it answers | Output |
 |---|---|---|
-| `infereval metrics` | How well does `M` agree with the analysts? | `cov`, `κ_C`, `κ_F`, `κ_F*` + by-tag / by-rsr-target / per-panel / cross-panel decompositions |
-| `infereval structure` | Does the derived frame ⟨B, I_M⟩ exhibit the structural properties the inferentialist framework treats as constitutive of mastery? | Containment check, RSR role consistency, base-case stability, per-item anomaly list |
+| `infereval metrics` | How well does `M` agree with the analysts? | `cov`, `κ_C`, `κ_F`, `κ_F*` + by-tag / by-rsr-target decompositions |
+| `infereval structure` | Does the derived frame ⟨B, I_M⟩ exhibit the structural properties the inferentialist framework treats as constitutive of mastery? | Containment closure, RSR role consistency, base-case stability, thin-margin agreement; per-item anomaly list |
 | `infereval model` | Which declared `factors` actually differentiate `M`'s behaviour? | Logistic regression of per-sample agreement with item-clustered SEs; per-factor joint Wald + per-level coefficients |
-| `infereval sweep` | Are the headline metrics robust to the framework parameters chosen? | Re-runs `metrics` across a swept parameter; reports a deterministic stability verdict on the `κ_C` range |
+| `infereval sweep` | Are the headline metrics robust to the framework parameters chosen? | Evaluates `β` once per value of a swept parameter; reports a deterministic stability verdict on the `κ_C` range |
 
 ### Layer 5 — the construct-validity report
 
 **`infereval report`** combines a `claims.json` file (the analyst's
 explicit declarations about mastery sense, scope, constitution, carving,
-and which competing-explanation checks were run) with the four analytical
-artifacts above. It emits a Markdown report ending in a deterministic
-five-tier verdict (`Strongly substantiated` → `Insufficient`) computed by
-[`compute_verdict()`](api.md). The verdict consults the artifacts, not
-just the self-report booleans — structural anomalies and `m<2` panels cap
-the verdict at `partially_defensible` per the v0.5.3 audit-cap rules.
+which competing-explanation checks were run, and the identity criterion
+for test-retest reliability) with `η`, `β` and up to four optional JSON
+artifacts: the structure report, the sweep summary, a model fit and a
+test-retest result. It computes the agreement metrics itself from `η`
+and `β`. It emits a Markdown report ending in a deterministic verdict
+with three labels (`defensible`, `partially_defensible`,
+`not_defensible`) computed by [`compute_verdict()`](api.md). The verdict
+consults the benchmark and the structure and retest artifacts, not just
+the self-report booleans — structural anomalies and, at
+`items_in_benchmark` scope, `m<2` panels cap the verdict at
+`partially_defensible` per the v0.5.3 audit-cap rules, and since v0.17.12
+an unstable retest lowers it when the claims mark `test_retest_run`. The
+sweep summary and the model fit are shown in the report and do not change
+the verdict.
 
 ## What this diagram doesn't show
 
@@ -120,8 +134,11 @@ the verdict at `partially_defensible` per the v0.5.3 audit-cap rules.
 - **The paraphrase axis** — `infereval evaluate --paraphrase-variant K`
   or `--paraphrase-cycle` re-runs the same benchmark with `δ` substituted
   per variant. Drops into the diagram at layer 3, producing per-variant
-  `η` files that feed independent metrics / structure / model / sweep
-  runs.
+  `η` files that feed independent metrics / structure / model runs.
+- **Test-retest reliability** — `infereval retest` compares two
+  evaluations of the same benchmark, or captures them itself with
+  `--auto`. With `-o` it writes a JSON result, which `report` takes
+  through `--retest`.
 
 ## Multi-succedent generalization (v0.17.x)
 

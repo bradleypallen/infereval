@@ -50,10 +50,10 @@ bearers, an analyst panel, and items. See the
 | `title` | `str \| null` | optional | Human-readable title. |
 | `domain` | `str \| null` | optional | Domain of discourse (e.g. `"clinical reasoning"`). |
 | `description` | `str \| null` | optional | One-line description. |
-| `bearers` | `dict[str, BearerModel]` | ✓ | The bearer set `B` keyed by id. |
+| `bearers` | `dict[str, BearerModel]` (min 1) | ✓ | The bearer set `B` keyed by id. Non-empty, as the [formal specification](formal_specification.md) requires (`minProperties: 1` in the schema). |
 | `analysts` | `list[AnalystModel]` (min 1) | ✓ | The analyst panel `{a_1, …, a_m}`. |
 | `context_builders` | `ContextBuilders` | optional | `ctx_Γ` / `ctx_Δ`; defaults to "and"-conjunction / "or"-disjunction templates. |
-| `verification_prompt` | `VerificationPromptOverride \| null` | optional | Benchmark-level override of the framework's default verification prompt (`support` question form only). |
+| `verification_prompt` | `VerificationPromptOverride \| null` | optional | Benchmark-level override of the framework's default verification prompt (`support` question form only). A `coherence` run does not send it and reports it once as `verification_prompt.not_applied`; see [Authoring benchmarks](authoring_benchmarks.md). |
 | `template_id` | `str \| null` | optional | Id of a catalogued template the `coherence` question form renders items through (model prompt + survey paths), e.g. `"clinical-coherence-v1"`. Unknown ids fail loudly at resolution time. |
 | `items` | `list[BenchmarkItem]` | ✓ | The implications + analyst-verdict tuples. |
 | `factors` | `dict[str, list[str]]` | optional, default `{}` | Declared design factors and their levels (v0.3.0+). |
@@ -185,12 +185,14 @@ against a benchmark.
 | `benchmark_id` | `str` | ✓ | The source benchmark's id. |
 | `benchmark_hash` | `str \| null` | optional | `sha256:` prefix + canonical-JSON SHA-256 of the benchmark. Tamper-evidence. |
 | `model` | `ModelInfo` | ✓ | Provider, model id, decoding params. |
-| `endorsement_config` | `EndorsementConfig` | ✓ | `n_samples`, `tie_break`, prompt ids. |
+| `endorsement_config` | `EndorsementConfig` | ✓ | `n_samples`, `tie_break`, prompt ids. `verification_prompt_id` names the prompt a `support` run sent. A `coherence` run sends none and records the field's default, `default-v1`; where the benchmark binds a verification prompt, `coherence` evaluations written up to v0.17.12 carry that prompt's id instead. |
 | `items` | `list[EvaluationItem]` | ✓ | Items + analyst verdicts + `M`'s verdict + samples. |
 | `references` | `list[Reference]` | optional | Corpus-level provenance carried from the benchmark. |
 | `paraphrase_variant` | `int \| null` | optional | Which paraphrase variant produced this `η` (0 = canonical). |
 | `started_at` | `datetime \| null` | optional | UTC start. |
 | `finished_at` | `datetime \| null` | optional | UTC end. |
+
+Ninety-three files under `experiments/results/` record `framework_version` `0.18.0` although no release of that number existed when they were written; [`experiments/results/README.md`](https://github.com/bradleypallen/infereval/blob/main/experiments/results/README.md) lists them and says what to rely on instead.
 
 ### `EvaluationItem`
 
