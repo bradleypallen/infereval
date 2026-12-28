@@ -143,7 +143,11 @@ def _build_decomposition_cells(
     "model_fit_path",
     type=click.Path(exists=True, dir_okay=False, path_type=Path),
     default=None,
-    help="Optional: factor-effects model fit JSON from `infereval model`.",
+    help=(
+        "Optional: factor-effects model fit JSON, written by "
+        "`infereval model <eta.json> --benchmark <benchmark.json> "
+        "-o <path>`."
+    ),
 )
 @click.option(
     "--retest",
@@ -255,6 +259,18 @@ def report_cmd(
         click.echo(f"ERROR: could not parse claims file: {exc}", err=True)
         sys.exit(2)
 
+    structure_report = _load_structure_report(structure_path)
+    model_fit = _load_optional_json(model_fit_path)
+    # `structure -o` and `model -o` record the evaluation and the benchmark
+    # they were run on. A file that names another one is not evidence about
+    # this evaluation.
+    _refuse_artifact_for_another_run(
+        "--structure", structure_path, structure_report, evaluation.id, benchmark.id
+    )
+    _refuse_artifact_for_another_run(
+        "--model-fit", model_fit_path, model_fit, evaluation.id, benchmark.id
+    )
+
     decomposition_cells: list[dict[str, object]] | None = None
     if tags or rsr_targets:
         decomposition_cells = _build_decomposition_cells(
@@ -265,9 +281,9 @@ def report_cmd(
         evaluation=evaluation,
         benchmark=benchmark,
         claims=claims,
-        structure_report=_load_optional_json(structure_path),
+        structure_report=structure_report,
         sweep_summary=_load_optional_json(sweep_path),
-        model_fit=_load_optional_json(model_fit_path),
+        model_fit=model_fit,
         retest_result=_load_optional_json(retest_path),
         decomposition_cells=decomposition_cells,
         suppress_negatives=suppress_negatives,
@@ -279,11 +295,115 @@ def report_cmd(
         output.parent.mkdir(parents=True, exist_ok=True)
         output.write_text(markdown, encoding="utf-8")
         click.echo(f"OK: wrote {output}")
-    log.info("report.cli.done evaluation=%s benchmark=%s", evaluation_path, benchmark_path)
+    log.info(
+        "report.cli.done evaluation=%s benchmark=%s structure=%s sweep=%s "
+        "model_fit=%s retest=%s",
+        evaluation_path, benchmark_path, structure_path, sweep_path,
+        model_fit_path, retest_path,
+    )
+
+
+def _refuse_artifact_for_another_run(
+    option: str,
+    path: Path | None,
+    data: dict[str, object] | None,
+    evaluation_id: str,
+    benchmark_id: str,
+) -> None:
+    """Exit 2 when an artifact file names another evaluation or benchmark.
+
+    Only ids the file records are compared; a file without them (one built
+    by hand) is accepted as before.
+    """
+    if data is None:
+        return
+    for key, expected in (("evaluation_id", evaluation_id), ("benchmark_id", benchmark_id)):
+        recorded = data.get(key)
+        if isinstance(recorded, str) and recorded != expected:
+            log.error(
+                "report.cli.artifact_for_another_run option=%s path=%s key=%s "
+                "recorded=%r expected=%r",
+                option, path, key, recorded, expected,
+            )
+            click.echo(
+                f"ERROR: {option} file {path} records {key}={recorded!r}, but this "
+                f"report is for {key}={expected!r}. Pass the file written for this "
+                "evaluation and benchmark.",
+                err=True,
+            )
+            sys.exit(2)
 
 
 def _load_optional_json(path: Path | None) -> dict[str, object] | None:
     if path is None:
         return None
-    data: dict[str, object] = json.loads(path.read_text(encoding="utf-8"))
+    try:
+        data: object = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        log.error("report.cli.artifact_unreadable path=%s error=%s", path, exc)
+        click.echo(f"ERROR: could not read {path}: {exc}", err=True)
+        sys.exit(2)
+    if not isinstance(data, dict):
+        log.error("report.cli.artifact_not_object path=%s top_level=%s", path, type(data).__name__)
+        click.echo(f"ERROR: {path} is not a JSON object.", err=True)
+        sys.exit(2)
+    return data
+
+
+def _load_structure_report(path: Path | None) -> dict[str, object] | None:
+    """Load the ``--structure`` file, refusing one whose ``checks`` cannot be read.
+
+    Section 4, section 4b and the structural audit cap all read the
+    ``checks`` list. A file without one, or one whose entries are not
+    objects or carry an ``anomalies`` value that is not a list, gives
+    them nothing to count, list or cap on, so it would read as a
+    structural pass with no anomalies. The command exits 2 on such a
+    file, and on one that is not JSON, and renders nothing.
+    """
+    if path is None:
+        return None
+    try:
+        data: object = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        log.error("report.cli.structure_unreadable structure=%s error=%s", path, exc)
+        click.echo(
+            f"ERROR: could not read --structure file {path}: {exc}",
+            err=True,
+        )
+        sys.exit(2)
+    if not (isinstance(data, dict) and isinstance(data.get("checks"), list)):
+        log.error(
+            "report.cli.structure_no_checks_list structure=%s top_level=%s",
+            path,
+            type(data).__name__,
+        )
+        click.echo(
+            f"ERROR: --structure file {path} has no `checks` list. "
+            "Write it with `infereval structure <eta.json> --benchmark "
+            "<benchmark.json> -o <path>`.",
+            err=True,
+        )
+        sys.exit(2)
+    checks = data["checks"]
+    for index, check in enumerate(checks):
+        if isinstance(check, dict) and isinstance(check.get("anomalies", []), list):
+            continue
+        log.error(
+            "report.cli.structure_unreadable_check structure=%s index=%d", path, index
+        )
+        click.echo(
+            f"ERROR: --structure file {path}: entry {index} of `checks` is not a "
+            "check with an `anomalies` list. Write the file with `infereval "
+            "structure <eta.json> --benchmark <benchmark.json> -o <path>`.",
+            err=True,
+        )
+        sys.exit(2)
+    log.info(
+        "report.cli.structure_loaded structure=%s checks=%d "
+        "declared_total_anomalies=%r framework_version=%r",
+        path,
+        len(checks),
+        data.get("total_anomalies"),
+        data.get("framework_version"),
+    )
     return data

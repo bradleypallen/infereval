@@ -20,6 +20,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 from infereval.benchmark import Benchmark
 from infereval.report import (
     CompetingExplanationChecks,
@@ -353,7 +355,8 @@ def test_a_kappa_that_is_not_a_number_behind_an_undefined_pair_does_not_raise() 
     """A hand-edited artifact can carry κ as a string. Behind an
     undefined pair the downgrade now reads such a pair; it must lower
     the verdict on the stability string and not fail on the format.
-    (Where the audit cap formats such a pair itself, it still raises.)"""
+    (The audit cap formats such a pair itself when no undefined pair
+    stands in front of it; see the tests at the end of this file.)"""
     artifact = _multi((0, UNDEFINED, None, 0.0), (60, UNSTABLE, 0.3, 0.3))
     artifact["pairs"][1]["retest"]["test_retest_kappa"] = "0.3"  # type: ignore[index]
     v = compute_verdict(
@@ -373,3 +376,342 @@ def test_report_help_states_the_retest_rule() -> None:
     flat = " ".join(result.output.split())
     assert "an unstable retest lowers the verdict at any scope" in flat
     assert "claims flag `test_retest_run` is required at scope" in flat
+
+
+# ---- v0.17.13: artifacts not written by `infereval retest` ----------------
+#
+# `infereval retest` writes one of four stability strings, and writes
+# "undefined" exactly when κ is null. A hand-edited artifact, or one
+# from another tool, can break both. The audit cap must then neither
+# be lifted nor raise.
+
+UNKNOWN = "some future wording"
+
+
+def _pair(interval: int, retest: dict[str, object]) -> dict[str, object]:
+    return {"interval_s": interval, "run_id": f"run-at-{interval}", "retest": retest}
+
+
+def _multi_of(*pairs: dict[str, object]) -> dict[str, object]:
+    return {"baseline_run_id": "run-0", "benchmark_id": "b", "pairs": list(pairs)}
+
+
+def _cap_lines(rationale: list[str]) -> list[str]:
+    return [r for r in rationale if "Verdict capped at partially_defensible" in r]
+
+
+@pytest.mark.parametrize("foreign", [UNKNOWN, "", None, 7])
+def test_an_unrecognised_stability_string_cannot_lift_the_undefined_cap(
+    foreign: object,
+) -> None:
+    """Defect: the unrecognised string ranked with "undefined", the
+    later interval won the tie, and the cap then looked only at that
+    pair's κ, which is a number. The verdict went from
+    partially_defensible to defensible when the pair was added."""
+    undefined_pair = _pair(0, _single(UNDEFINED, None))
+    base = compute_verdict(
+        _items_claims(),
+        benchmark=_two_analyst_bench(),
+        retest_result=_multi_of(undefined_pair),
+    )
+    assert base.label == "partially_defensible"
+    foreign_retest = _single(UNKNOWN, 0.95)
+    foreign_retest["stability_verdict"] = foreign
+    v = compute_verdict(
+        _items_claims(),
+        benchmark=_two_analyst_bench(),
+        retest_result=_multi_of(undefined_pair, _pair(3600, foreign_retest)),
+    )
+    assert v.label == "partially_defensible"
+    assert len(_cap_lines(v.rationale)) == 1
+
+
+def test_a_missing_stability_string_cannot_lift_the_undefined_cap() -> None:
+    artifact = _multi_of(
+        _pair(0, _single(UNDEFINED, None)),
+        _pair(60, {"test_retest_kappa": 0.3, "flip_rate": 0.3}),
+    )
+    v = compute_verdict(
+        _items_claims(), benchmark=_two_analyst_bench(), retest_result=artifact
+    )
+    assert v.label == "partially_defensible"
+
+
+def test_an_unrecognised_stability_string_is_capped_and_named() -> None:
+    """An unrecognised string ranks worst, like an undefined κ: the
+    pair caps the verdict. The rationale says the value was not
+    recognised, quotes it, names the interval, and does not call a κ
+    of 0.3 undefined. The pair is not graded from its κ, so nothing is
+    lowered further."""
+    artifact = _multi_of(
+        _pair(0, _single(STABLE, 1.0)),
+        _pair(60, _single(UNKNOWN, 0.3, 0.3)),
+    )
+    v = compute_verdict(
+        _items_claims(), benchmark=_two_analyst_bench(), retest_result=artifact
+    )
+    assert v.label == "partially_defensible"
+    (line,) = _cap_lines(v.rationale)
+    assert "at interval 60s" in line
+    assert "was not recognised" in line
+    assert repr(UNKNOWN) in line
+    assert "undefined κ at interval" not in line
+    assert not any("Verdict lowered" in r for r in v.rationale)
+
+
+def test_an_unrecognised_stability_string_is_capped_in_a_single_interval_artifact() -> None:
+    """The same record must not read differently outside a ``pairs`` list."""
+    v = compute_verdict(
+        _items_claims(),
+        benchmark=_two_analyst_bench(),
+        retest_result=_single(UNKNOWN, 0.3, 0.3),
+    )
+    assert v.label == "partially_defensible"
+    (line,) = _cap_lines(v.rationale)
+    assert "was not recognised" in line
+    assert repr(UNKNOWN) in line
+    assert "has undefined κ" not in line
+
+
+def test_an_unrecognised_pair_does_not_hide_an_unstable_pair() -> None:
+    artifact = _multi_of(
+        _pair(0, _single(UNSTABLE, 0.3, 0.3)),
+        _pair(3600, _single(UNKNOWN, 0.95)),
+    )
+    v = compute_verdict(
+        _items_claims(), benchmark=_two_analyst_bench(), retest_result=artifact
+    )
+    assert v.label == "not_defensible"
+    assert any("substantively unstable at interval 0s" in r for r in v.rationale)
+
+
+def test_a_pair_with_no_kappa_caps_whatever_its_stability_string_says() -> None:
+    """A hand-edited pair can keep a "stable" string beside a null κ.
+    Alone it was capped; a later stable pair of the same rank displaced
+    it and lifted the cap."""
+    no_kappa = _pair(0, _single(STABLE, None))
+    alone = compute_verdict(
+        _items_claims(),
+        benchmark=_two_analyst_bench(),
+        retest_result=_multi_of(no_kappa),
+    )
+    assert alone.label == "partially_defensible"
+    v = compute_verdict(
+        _items_claims(),
+        benchmark=_two_analyst_bench(),
+        retest_result=_multi_of(no_kappa, _pair(3600, _single(STABLE, 1.0))),
+    )
+    assert v.label == "partially_defensible"
+    (line,) = _cap_lines(v.rationale)
+    assert "undefined κ at interval 0s" in line
+
+
+FOREIGN_KINDS: list[dict[str, object]] = [
+    _single(STABLE, 1.0),
+    _single(MODERATE, 0.703, 0.148),
+    _single(UNSTABLE, 0.3, 0.3),
+    _single(UNDEFINED, None),
+    _single(UNKNOWN, 0.95),
+    _single(UNKNOWN, 0.3, 0.3),
+    _single("", 0.9),
+    {"test_retest_kappa": 0.9, "flip_rate": 0.0},
+    _single(UNDEFINED, 0.9),
+    _single(STABLE, None),
+    _single(MODERATE, None, 0.148),
+    _single(UNSTABLE, "0.3", 0.3),  # type: ignore[arg-type]
+    _single(STABLE, "1.0"),  # type: ignore[arg-type]
+    _single(UNKNOWN, [0.3]),  # type: ignore[arg-type]
+]
+
+
+def test_adding_any_capture_never_raises_the_verdict() -> None:
+    """As ``test_adding_a_capture_never_raises_the_verdict``, over
+    records ``infereval retest`` cannot write as well: unrecognised,
+    empty and missing stability strings, strings that contradict κ,
+    and κ values that are not numbers. No combination may raise an
+    exception either."""
+    for bench in (_single_analyst_bench(), _two_analyst_bench()):
+        for first in FOREIGN_KINDS:
+            base = compute_verdict(
+                _items_claims(),
+                benchmark=bench,
+                retest_result=_multi_of(_pair(60, first)),
+            ).label
+            for extra in FOREIGN_KINDS:
+                for interval in (0, 60, 3600):
+                    both = compute_verdict(
+                        _items_claims(),
+                        benchmark=bench,
+                        retest_result=_multi_of(_pair(60, first), _pair(interval, extra)),
+                    ).label
+                    assert RANK[both] <= RANK[base], (first, extra, interval, base, both)
+
+
+@pytest.mark.parametrize("kappa", ["0.3", [0.3], {"value": 0.3}])
+def test_the_cap_does_not_raise_on_a_kappa_that_is_not_a_number(kappa: object) -> None:
+    """Defect: the cap's own rationale line formatted κ with ``+.3f``
+    and raised ValueError or TypeError. The stability string still
+    decides: the cap fires, and the downgrade gives not_defensible."""
+    for artifact in (
+        _single(UNSTABLE, kappa, 0.3),  # type: ignore[arg-type]
+        _multi_of(_pair(60, _single(UNSTABLE, kappa, 0.3))),  # type: ignore[arg-type]
+    ):
+        v = compute_verdict(
+            _items_claims(), benchmark=_two_analyst_bench(), retest_result=artifact
+        )
+        assert v.label == "not_defensible"
+        (line,) = _cap_lines(v.rationale)
+        assert "(κ unreadable, flip rate = 30.0%)" in line
+
+
+def test_report_command_renders_a_retest_file_whose_kappa_is_a_string(
+    tmp_path: Path,
+) -> None:
+    """``infereval report --retest`` passes the parsed JSON straight to
+    ``compute_verdict``, so the defect was a traceback at the CLI."""
+    from click.testing import CliRunner
+
+    from infereval.cli.main import cli
+    from infereval.evaluation import EndorsementConfig, evaluate
+    from infereval.providers.mock import ScriptedProvider
+
+    bench = _two_analyst_bench()
+    eta = evaluate(
+        bench,
+        ScriptedProvider(responses=["GOOD"] * len(bench.items)),
+        config=EndorsementConfig(n_samples=1, question_form="support"),
+    )
+    bench.dump(tmp_path / "bench.json")
+    eta.dump(tmp_path / "eta.json")
+    (tmp_path / "claims.json").write_text(
+        _items_claims().model_dump_json(), encoding="utf-8"
+    )
+    (tmp_path / "retest.json").write_text(
+        json.dumps(_multi_of(_pair(60, _single(UNSTABLE, "0.3", 0.3)))),  # type: ignore[arg-type]
+        encoding="utf-8",
+    )
+    result = CliRunner().invoke(cli, [
+        "report",
+        "--evaluation", str(tmp_path / "eta.json"),
+        "--benchmark", str(tmp_path / "bench.json"),
+        "--claims", str(tmp_path / "claims.json"),
+        "--retest", str(tmp_path / "retest.json"),
+        "-o", str(tmp_path / "report.md"),
+    ])
+    assert result.exit_code == 0, result.output
+    report = (tmp_path / "report.md").read_text(encoding="utf-8")
+    assert "κ unreadable" in report
+    assert "Mastery claim NOT defensible" in report
+
+
+def test_cap_lines_for_the_kinds_retest_writes_are_unchanged() -> None:
+    """The four cap lines for records of the kinds ``infereval retest``
+    writes (a recognised stability string, and no κ exactly when the
+    string says undefined), pinned word for word: the handling of
+    foreign records above must not alter them."""
+    prefix = "`test_retest_run` is marked True, but the supplied "
+    cases: list[tuple[dict[str, object], str]] = [
+        (
+            _single(UNDEFINED, None),
+            prefix + "retest result has undefined κ (degenerate agreement "
+            "structure on the comparison column) — the check ran but did not "
+            "produce a usable reliability estimate. Verdict capped at "
+            "partially_defensible.",
+        ),
+        (
+            _single(UNSTABLE, 0.3, 0.3),
+            prefix + "retest result is substantively unstable (κ = +0.300, "
+            "flip rate = 30.0%) — the check ran but did not pass. The headline "
+            "κ_C cannot be interpreted as signal under this reliability. "
+            "Verdict capped at partially_defensible.",
+        ),
+        (
+            _multi((0, STABLE, 1.0, 0.0), (3600, UNDEFINED, None, 0.0)),
+            prefix + "multi-interval retest result has undefined κ at interval "
+            "3600s (degenerate agreement structure on the comparison column) — "
+            "the check ran across 2 intervals but at least one did not produce "
+            "a usable reliability estimate. Verdict capped at "
+            "partially_defensible.",
+        ),
+        (
+            _multi((0, STABLE, 1.0, 0.0), (3600, UNSTABLE, 0.3, 0.3)),
+            prefix + "multi-interval retest result has a substantively-unstable "
+            "pair at interval 3600s (κ = +0.300, flip rate = 30.0%); the "
+            "headline κ_C cannot be interpreted as signal under this "
+            "reliability across the time scales captured. Verdict capped at "
+            "partially_defensible.",
+        ),
+    ]
+    for artifact, expected in cases:
+        v = compute_verdict(
+            _items_claims(), benchmark=_two_analyst_bench(), retest_result=artifact
+        )
+        assert _cap_lines(v.rationale) == [expected]
+
+
+# ---- v0.17.13: records with nothing to grade ------------------------------
+
+
+@pytest.mark.parametrize(
+    "record",
+    [
+        {"stability_verdict": "", "test_retest_kappa": 0.9, "flip_rate": 0.0},
+        {"test_retest_kappa": 0.9, "flip_rate": 0.0},
+        {
+            "stability_verdict": "test-retest reliability is undefined (κ undefined).",
+            "test_retest_kappa": 0.9,
+            "flip_rate": 0.0,
+        },
+    ],
+    ids=["empty string", "no string", "undefined string beside a kappa"],
+)
+def test_a_single_interval_record_that_cannot_be_graded_is_capped(
+    record: dict[str, object],
+) -> None:
+    verdict = compute_verdict(
+        _items_claims(), benchmark=_two_analyst_bench(), retest_result=record
+    )
+    assert verdict.label == "partially_defensible"
+
+
+@pytest.mark.parametrize("kappa", ["n/a", [0.9], True, float("nan"), float("inf")])
+def test_a_stable_string_beside_a_kappa_that_is_not_a_number_is_capped(
+    kappa: object,
+) -> None:
+    """Section 2 prints such a κ as undefined; the verdict must not read
+    the same record as a stable retest."""
+    single: dict[str, object] = {
+        "stability_verdict": STABLE,
+        "test_retest_kappa": kappa,
+        "flip_rate": 0.0,
+        "flipped_items": [],
+    }
+    multi = _multi((60, STABLE, 1.0, 0.0), (3600, STABLE, 1.0, 0.0))
+    pairs = multi["pairs"]
+    assert isinstance(pairs, list)
+    pairs[0]["retest"]["test_retest_kappa"] = kappa
+    for artifact in (single, multi):
+        verdict = compute_verdict(
+            _items_claims(), benchmark=_two_analyst_bench(), retest_result=artifact
+        )
+        assert verdict.label == "partially_defensible"
+        assert any("undefined κ" in line for line in verdict.rationale)
+
+
+@pytest.mark.parametrize("bad", ["a string", None, 7, ["x"]])
+def test_a_pair_whose_retest_record_is_not_an_object_is_capped(bad: object) -> None:
+    """Such a pair cannot be graded, so a stable pair beside it must not
+    carry the verdict to defensible."""
+    alone: dict[str, object] = {
+        "schema_version": "1.0",
+        "pairs": [{"interval_s": 60, "run_id": "run-1", "retest": bad}],
+    }
+    beside_stable = _multi((60, STABLE, 1.0, 0.0))
+    pairs = beside_stable["pairs"]
+    assert isinstance(pairs, list)
+    pairs.append({"interval_s": 3600, "run_id": "run-2", "retest": bad})
+    for artifact in (alone, beside_stable):
+        verdict = compute_verdict(
+            _items_claims(), benchmark=_two_analyst_bench(), retest_result=artifact
+        )
+        assert verdict.label == "partially_defensible"

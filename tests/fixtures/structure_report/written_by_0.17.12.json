@@ -1,0 +1,65 @@
+{
+  "framework_version": "0.17.12",
+  "evaluation_id": "structure-compat-run",
+  "benchmark_id": "structure-compat",
+  "thin_margin_threshold": 0.4,
+  "all_satisfied": false,
+  "total_anomalies": 4,
+  "checks": [
+    {
+      "name": "containment_closure",
+      "items_checked": 0,
+      "items_satisfying": 0,
+      "rate": null,
+      "anomalies": []
+    },
+    {
+      "name": "rsr_role_consistency",
+      "items_checked": 1,
+      "items_satisfying": 0,
+      "rate": 0.0,
+      "anomalies": [
+        {
+          "item_id": "defeated",
+          "expected": "bad",
+          "actual": "good",
+          "explanation": "item is tagged 'defeater' on target \u27e8{p}, {q}\u27e9 with base verdict good; role predicts bad but model returned good"
+        }
+      ]
+    },
+    {
+      "name": "base_case_stability",
+      "items_checked": 2,
+      "items_satisfying": 0,
+      "rate": 0.0,
+      "anomalies": [
+        {
+          "item_id": "base2a",
+          "expected": "a single shared verdict across base-inferences on \u27e8{u}, {q}\u27e9",
+          "actual": "good (other base items on this target: bad)",
+          "explanation": "target \u27e8{u}, {q}\u27e9 has 2 base-inference items present in the evaluation with verdicts ['good', 'bad'] \u2014 the base case is structurally unstable"
+        },
+        {
+          "item_id": "base2b",
+          "expected": "a single shared verdict across base-inferences on \u27e8{u}, {q}\u27e9",
+          "actual": "bad (other base items on this target: good)",
+          "explanation": "target \u27e8{u}, {q}\u27e9 has 2 base-inference items present in the evaluation with verdicts ['good', 'bad'] \u2014 the base case is structurally unstable"
+        }
+      ]
+    },
+    {
+      "name": "thin_margin_agreement",
+      "items_checked": 3,
+      "items_satisfying": 2,
+      "rate": 0.6666666666666666,
+      "anomalies": [
+        {
+          "item_id": "thin",
+          "expected": "agreement margin \u2265 0.40",
+          "actual": "margin = 0.20 (good=3, bad=2, abstain=0)",
+          "explanation": "model agrees with analyst consensus (good) but the sampled majority is thin; this agreement could flip on a re-run"
+        }
+      ]
+    }
+  ]
+}

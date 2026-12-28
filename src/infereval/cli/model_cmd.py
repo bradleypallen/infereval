@@ -1,13 +1,16 @@
-"""``infereval model <eta.json> --benchmark <bench.json>``.
+"""``infereval model <eta.json> --benchmark <bench.json> [-o <out.json>]``.
 
 CLI front-end for :mod:`infereval.modeling`. Fits a factor-effects
 logistic regression of agreement on declared factor levels and prints
-the coefficient table + per-factor joint Wald tests. Phase 2.2 of the
-construct-validity infrastructure (R7, R12).
+the coefficient table + per-factor joint Wald tests. With ``-o`` it also
+writes the fit as JSON — the file ``infereval report --model-fit``
+reads. Phase 2.2 of the construct-validity infrastructure (R7, R12).
 """
 
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
 import math
 import sys
@@ -16,8 +19,9 @@ from pathlib import Path
 import click
 
 from infereval.benchmark import Benchmark
+from infereval.cli._output_guard import _real, _same_file
 from infereval.evaluation import Evaluation
-from infereval.modeling import ModelingError, fit_factor_model
+from infereval.modeling import ModelingError, fit_factor_model, model_fit_to_dict
 
 log = logging.getLogger(__name__)
 
@@ -64,20 +68,69 @@ def _fmt_coef(x: float) -> str:
     default="consensus",
     show_default=True,
     help="Reference column for the agreement outcome. 'consensus' uses "
-    "the analyst-panel majority (abstain on tie); 'analyst:<id>' uses "
-    "a single analyst column.",
+    "the verdict most analysts gave, counting good, bad and abstain votes "
+    "alike (abstain on a tie); 'analyst:<id>' uses a single analyst column.",
+)
+@click.option(
+    "-o",
+    "--output",
+    "output_path",
+    type=click.Path(dir_okay=False, path_type=Path),
+    default=None,
+    help=(
+        "Optional path to persist the model fit as JSON. `infereval report "
+        "--model-fit` reads this file for the count of significant factors "
+        "in section 4 and the list of non-significant factors in section 4b."
+    ),
 )
 def model_cmd(
     evaluation_path: Path,
     benchmark_path: Path,
     reference: str,
+    output_path: Path | None,
 ) -> None:
-    """Fit the factor-effects model and print the report."""
+    """Fit the factor-effects model and print the report.
+
+    With ``-o``, also write the fit as JSON for ``infereval report
+    --model-fit``. The text report is the same with or without it.
+    """
     log.info(
-        "model.cli.start evaluation=%s benchmark=%s",
+        "model.cli.start evaluation=%s benchmark=%s reference=%s output=%s",
         evaluation_path,
         benchmark_path,
+        reference,
+        output_path,
     )
+
+    if output_path is not None:
+        # The same guard as `infereval structure -o`: never write the fit
+        # over one of the command's own inputs. `samefile` also catches a
+        # hard link and, on a case-insensitive filesystem, a
+        # differently-cased spelling of the input path. `realpath` does
+        # not raise on a symlink loop or an unreadable directory, and it
+        # collapses `missing/..` as the write will once `mkdir` has
+        # created `missing`.
+        out_real = _real(output_path)
+        for label, source in (
+            ("evaluation", evaluation_path),
+            ("benchmark", benchmark_path),
+        ):
+            if (
+                out_real == _real(source)
+                or _same_file(out_real, source)
+                or _same_file(output_path, source)
+            ):
+                log.error(
+                    "model.cli.output_is_input output=%s input=%s",
+                    output_path,
+                    label,
+                )
+                click.echo(
+                    f"ERROR: --output {output_path} is the {label} input; "
+                    "refusing to overwrite it.",
+                    err=True,
+                )
+                sys.exit(2)
 
     try:
         evaluation = Evaluation.load(evaluation_path)
@@ -104,6 +157,81 @@ def model_cmd(
     except ModelingError as exc:
         click.echo(f"ERROR: {exc}", err=True)
         sys.exit(2)
+
+    if not fit.factor_wald:
+        # No declared factor has two or more levels, so there is no effect
+        # to estimate. Stop before a file is written or a report printed.
+        log.error("model.cli.no_factor_with_two_levels evaluation_id=%s", evaluation.id)
+        click.echo(
+            "ERROR: no declared factor has two or more levels, so there is no "
+            "factor effect to estimate.",
+            err=True,
+        )
+        sys.exit(2)
+
+    log.info(
+        "model.cli.fit evaluation_id=%s benchmark_id=%s n_obs=%d n_items=%d "
+        "n_dropped_abstain=%d pseudo_r2=%r factor_wald=%r",
+        evaluation.id,
+        benchmark.id,
+        fit.n_observations,
+        fit.n_items,
+        fit.n_dropped_abstain,
+        fit.pseudo_r2,
+        fit.factor_wald,
+    )
+
+    if output_path is not None:
+        # Written before the text report is printed, so a failed write is
+        # reported as an error and not after an apparently complete run.
+        payload = (
+            json.dumps(
+                {
+                    "evaluation_id": evaluation.id,
+                    "benchmark_id": benchmark.id,
+                    "reference": reference,
+                    **model_fit_to_dict(fit),
+                },
+                indent=2,
+                allow_nan=False,
+            )
+            + "\n"
+        )
+        try:
+            output_path.parent.mkdir(parents=True, exist_ok=True)
+            # Asked again now that the directory exists: this is the
+            # spelling the write is about to use.
+            for label, source in (
+                ("evaluation", evaluation_path),
+                ("benchmark", benchmark_path),
+            ):
+                if _same_file(output_path, source):
+                    log.error(
+                        "model.cli.output_is_input output=%s input=%s",
+                        output_path,
+                        label,
+                    )
+                    click.echo(
+                        f"ERROR: --output {output_path} is the {label} input; "
+                        "refusing to overwrite it.",
+                        err=True,
+                    )
+                    sys.exit(2)
+            output_path.write_text(payload, encoding="utf-8")
+        except OSError as exc:
+            log.error("model.cli.write_failed output=%s error=%s", output_path, exc)
+            click.echo(
+                f"ERROR: could not write model fit to {output_path}: {exc}",
+                err=True,
+            )
+            sys.exit(2)
+        encoded = payload.encode("utf-8")
+        log.info(
+            "model.cli.wrote output=%s bytes=%d sha256=%s",
+            _real(output_path),
+            len(encoded),
+            hashlib.sha256(encoded).hexdigest(),
+        )
 
     click.echo("factor-effects model of agreement")
     click.echo("=================================")

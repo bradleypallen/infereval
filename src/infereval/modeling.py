@@ -29,12 +29,14 @@ so the rest of the framework continues to work without it.
 
 from __future__ import annotations
 
+import math
 from collections import Counter
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
 import numpy as np
 
+from . import __version__
 from .types import Verdict
 
 if TYPE_CHECKING:
@@ -55,9 +57,9 @@ class ModelingError(RuntimeError):
 class FactorEffect:
     """One row of the fitted coefficient table.
 
-    Coefficients are log-odds relative to the alphabetically-first
-    level of the same factor (the baseline). Positive coef → higher
-    odds of agreement than the baseline level.
+    Coefficients are log-odds relative to the baseline level of the
+    same factor: the first level the benchmark declares for it.
+    Positive coef → higher odds of agreement than the baseline level.
     """
 
     factor: str
@@ -120,9 +122,11 @@ def fit_factor_model(
         at least one factor in ``benchmark.factors`` (per Phase 1.1).
     reference
         Which analyst column defines "agreement". ``"consensus"``
-        (default) uses the per-item majority of the analyst panel
-        (abstain on tie). An ``"analyst:<id>"`` string picks a single
-        analyst column.
+        (default) uses, per item, the verdict most analysts gave, counting
+        good, bad and abstain votes alike (abstain on a tie). This is not
+        the consensus ``c_i`` of :mod:`infereval.metrics`, where an
+        abstaining analyst counts toward neither side. An
+        ``"analyst:<id>"`` string picks a single analyst column.
 
     Returns
     -------
@@ -165,8 +169,8 @@ def fit_factor_model(
 
     df = pd.DataFrame(rows)
 
-    # 2. One-hot encode each factor; the alphabetically-first level is
-    # dropped as the baseline (statsmodels default).
+    # 2. One-hot encode each factor; the first level the benchmark
+    # declares for it is dropped as the baseline.
     factor_names = sorted(benchmark.factors)
     # Ensure every level is observed as a category so dummies are stable
     # even when the dataset doesn't contain every level.
@@ -318,7 +322,8 @@ def _build_observation_rows(
 
 
 def _consensus_of(verdicts: list[Verdict | None]) -> Verdict:
-    """Majority verdict among analysts; abstain on tie (unrated cells left out)."""
+    """The verdict most analysts gave, over good, bad and abstain votes
+    alike; abstain on a tie (unrated cells left out)."""
     counts = Counter(v for v in verdicts if v is not None)
     if not counts:
         return Verdict.ABSTAIN
@@ -329,11 +334,64 @@ def _consensus_of(verdicts: list[Verdict | None]) -> Verdict:
     return winners[0]
 
 
+def _json_number(x: float | None) -> float | None:
+    """``x`` when it is a finite number, else ``None``.
+
+    JSON has no NaN or infinity. A Wald test that could not be computed
+    (``nan``) or a bound that ran off under separation (``inf``) is
+    written as ``null``.
+    """
+    if x is None or not math.isfinite(x):
+        return None
+    return x
+
+
+def model_fit_to_dict(fit: ModelFit) -> dict[str, object]:
+    """Render :class:`ModelFit` as a JSON-friendly dict.
+
+    Stable shape — written by ``infereval model -o <path>`` and read by
+    ``infereval report --model-fit <path>``. The report renderer uses
+    ``factor_wald`` (factor name → joint Wald p-value): factors with
+    ``p < 0.05`` count as significant in the Evidence line, and factors
+    with ``p > 0.05`` are listed under Negative findings. Non-finite
+    numbers are written as ``null`` (see :func:`_json_number`); the
+    renderer skips a ``null`` p-value on both counts, as it does ``nan``.
+    """
+    return {
+        "framework_version": __version__,
+        "n_observations": fit.n_observations,
+        "n_items": fit.n_items,
+        "n_factors": fit.n_factors,
+        "n_dropped_abstain": fit.n_dropped_abstain,
+        "deviance": _json_number(fit.deviance),
+        "null_deviance": _json_number(fit.null_deviance),
+        "pseudo_r2": _json_number(fit.pseudo_r2),
+        "factor_wald": {
+            factor: _json_number(p) for factor, p in fit.factor_wald.items()
+        },
+        "effects": [
+            {
+                "factor": e.factor,
+                "level": e.level,
+                "coef": _json_number(e.coef),
+                "std_err": _json_number(e.std_err),
+                "z_value": _json_number(e.z_value),
+                "p_value": _json_number(e.p_value),
+                "conf_int_low": _json_number(e.conf_int_low),
+                "conf_int_high": _json_number(e.conf_int_high),
+            }
+            for e in fit.effects
+        ],
+        "notes": list(fit.notes),
+    }
+
+
 __all__ = [
     "FactorEffect",
     "ModelFit",
     "ModelingError",
     "fit_factor_model",
+    "model_fit_to_dict",
 ]
 
 # Acknowledge unused import (np) — kept for downstream callers that may

@@ -13,7 +13,6 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-import os
 import sys
 import textwrap
 from pathlib import Path
@@ -21,6 +20,7 @@ from pathlib import Path
 import click
 
 from infereval.benchmark import Benchmark
+from infereval.cli._output_guard import _real, _same_file
 from infereval.evaluation import Evaluation
 from infereval.structure import (
     DEFAULT_THIN_MARGIN_THRESHOLD,
@@ -32,24 +32,6 @@ from infereval.structure import (
 log = logging.getLogger(__name__)
 
 _WRAP = 78
-
-
-def _same_file(a: Path, b: Path) -> bool:
-    """True when both paths name one existing file. A path that cannot
-    be stat'ed is not the same file as an input that can."""
-    try:
-        return os.path.samefile(a, b)
-    except OSError:
-        return False
-
-
-def _real(path: Path) -> Path:
-    """``realpath``, which raises only when it needs the working
-    directory and the working directory cannot be read."""
-    try:
-        return Path(os.path.realpath(path))
-    except OSError:
-        return Path(os.path.normpath(path))
 
 
 def _format_rate(check: StructuralCheck) -> str:
@@ -73,8 +55,9 @@ def _format_rate(check: StructuralCheck) -> str:
     type=click.Path(exists=True, dir_okay=False, path_type=Path),
     required=True,
     help="Path to the source benchmark JSON. Required because the "
-    "structural checks need per-item rsr_target / role-tag metadata "
-    "that isn't propagated into the evaluation file.",
+    "structural checks need each item's rsr_target, which the evaluation "
+    "file does not carry (role tags are copied into the evaluation file; "
+    "the checks read them from the benchmark).",
 )
 @click.option(
     "--thin-margin-threshold",
@@ -82,10 +65,12 @@ def _format_rate(check: StructuralCheck) -> str:
     default=DEFAULT_THIN_MARGIN_THRESHOLD,
     show_default=True,
     help=(
-        "Plurality-margin cutoff below which model-vs-analyst agreements "
-        "are flagged as thin (could flip on a re-run). Catches 3/5 "
-        "agreements at the default 0.4; raise to be stricter, lower to "
-        "be more permissive."
+        "Plurality-margin cutoff: model-vs-analyst agreements whose "
+        "margin is strictly below it are flagged as thin (could flip on "
+        "a re-run). At the default 0.4 with five samples, a 3-to-2 split "
+        "(margin 0.2) is flagged; a 3-1-1 split (margin exactly 0.4) and "
+        "a 4-to-1 split (margin 0.6) pass. Raise to be stricter, lower "
+        "to be more permissive."
     ),
 )
 @click.option(
