@@ -14,7 +14,7 @@ the others have to be *checked against the evaluation outcome*. This
 module implements those checks as first-class operations so that
 aggregate agreement statistics aren't conflated with structural mastery.
 
-Three checks ship in this module:
+Four checks ship in this module:
 
 - :func:`containment_closure_check` — sanity check that all
   self-implications (items where ``Γ ∩ Δ ≠ ∅``) are in ``I_M`` by
@@ -26,11 +26,19 @@ Three checks ship in this module:
 - :func:`base_case_stability_check` — when an ``rsr_target`` has
   multiple base-inference items, the model should give the same verdict
   on all of them.
+- :func:`thin_margin_agreement_check` (v0.6.0) — among the items where
+  the model agrees with the analyst consensus on ``good`` / ``bad``,
+  flag those whose plurality margin over the sampled verdicts is below
+  a threshold. The within-run companion to the across-run test-retest
+  comparison (R22).
 
 Each check returns a :class:`StructuralCheck` dataclass with a count of
 items checked, items satisfying the property, a list of anomalies, and
 a derived rate. :func:`run_all_checks` returns a
-:class:`StructuralReport` bundling the three.
+:class:`StructuralReport` bundling the four, and
+:func:`structural_report_to_dict` renders that report as the JSON-friendly
+dict that ``infereval structure -o`` writes and ``infereval report
+--structure`` reads.
 """
 
 from __future__ import annotations
@@ -125,7 +133,8 @@ class StructuralReport:
 
     @property
     def all_satisfied(self) -> bool:
-        """True iff every check has rate == 1.0 (and no anomalies)."""
+        """True iff every check has rate 1.0 or checked no items (rate
+        ``None``), and no check has an anomaly."""
         return all(
             (c.rate is None or c.rate == 1.0) and not c.anomalies
             for c in self.checks
@@ -136,7 +145,7 @@ class StructuralReport:
         return sum(len(c.anomalies) for c in self.checks)
 
 
-# ---- The three checks ------------------------------------------------------
+# ---- The checks ------------------------------------------------------------
 
 
 def containment_closure_check(
@@ -229,8 +238,8 @@ def rsr_role_consistency_check(
             # to run the check on this target.
             continue
 
-        # If multiple base items exist, use their majority verdict (or
-        # skip when they disagree — the base_case_stability_check
+        # If multiple base items exist, use the verdict they share (and
+        # skip the target when they disagree — the base_case_stability_check
         # surfaces the divergence separately).
         # Partial-evaluation guard: a benchmark item carrying an
         # rsr_target may not appear in this evaluation (e.g. when the
@@ -402,8 +411,10 @@ def base_case_stability_check(
 #: Default plurality-margin cutoff below which a model-vs-analyst agreement
 #: is considered "thin" — i.e. the agreement could plausibly flip on a
 #: re-run because the model's sample distribution was not decisive.
-#: ``0.4`` catches ``3/5`` agreements (margin ``0.2`` over the runner-up)
-#: as thin while letting ``4/5`` (margin ``0.6``) through as confident.
+#: The comparison is strict (``margin < threshold``). With five samples
+#: at ``0.4``, a 3-to-2 split (margin ``0.2``) is flagged as thin; a
+#: 3-1-1 split has margin exactly ``0.4`` and passes, as does a 4-to-1
+#: split (margin ``0.6``).
 DEFAULT_THIN_MARGIN_THRESHOLD: float = 0.4
 
 
@@ -515,9 +526,10 @@ def structural_report_to_dict(report: StructuralReport) -> dict[str, object]:
 
     Stable shape — written by ``infereval structure -o <path>`` and read
     by ``infereval report --structure <path>``. The report renderer uses
-    ``total_anomalies`` and the ``checks`` list: each check's ``name``
-    and ``anomalies``, and each anomaly's ``item_id`` and
-    ``explanation``. The derived values ``total_anomalies``,
+    the ``checks`` list: each check's ``name`` and ``anomalies``, and each
+    anomaly's ``item_id`` and ``explanation``. It counts the anomalies
+    from that list and reads ``total_anomalies`` only to warn when the
+    two differ. The derived values ``total_anomalies``,
     ``all_satisfied`` and each check's ``rate`` are properties on the
     dataclasses (so :func:`dataclasses.asdict` omits them); they are
     written out here for readers of the file.

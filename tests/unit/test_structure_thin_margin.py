@@ -149,6 +149,28 @@ def test_default_threshold_matches_documented_value() -> None:
     assert DEFAULT_THIN_MARGIN_THRESHOLD == 0.4
 
 
+def test_default_threshold_boundary_with_five_samples() -> None:
+    """The comparison is strict (``margin < threshold``).
+
+    With five samples at the default 0.4: a 3-to-2 split has margin 0.2
+    and is flagged; a 3-1-1 split has margin exactly 0.4 and passes; a
+    4-to-1 split has margin 0.6 and passes. So the default does not
+    flag every 3-of-5 agreement — only the 3-to-2 ones.
+    """
+    items = [
+        _item("three-two", analyst_verdicts=[Verdict.GOOD],
+              model_verdict=Verdict.GOOD, good=3, bad=2, abstain=0),
+        _item("three-one-one", analyst_verdicts=[Verdict.GOOD],
+              model_verdict=Verdict.GOOD, good=3, bad=1, abstain=1),
+        _item("four-one", analyst_verdicts=[Verdict.GOOD],
+              model_verdict=Verdict.GOOD, good=4, bad=1, abstain=0),
+    ]
+    check = thin_margin_agreement_check(_eval(items))
+    assert check.items_checked == 3
+    assert [a.item_id for a in check.anomalies] == ["three-two"]
+    assert check.items_satisfying == 2
+
+
 def test_mixed_corpus_partitions_correctly() -> None:
     items = [
         _item("confident-agree", analyst_verdicts=[Verdict.GOOD],

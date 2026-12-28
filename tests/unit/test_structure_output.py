@@ -76,7 +76,7 @@ def _eta(bench: Benchmark, *, defeater_verdict: str) -> Evaluation:
     ``BAD`` is the role-consistent verdict.
     """
     provider = ScriptedProvider(responses=["GOOD", defeater_verdict])
-    return evaluate(bench, provider, config=EndorsementConfig(n_samples=1))
+    return evaluate(bench, provider, config=EndorsementConfig(n_samples=1, question_form="support"))
 
 
 def _multi_bench(n_base: int = 2) -> Benchmark:
@@ -119,7 +119,7 @@ def _multi_eta(bench: Benchmark) -> Evaluation:
     return evaluate(
         bench,
         ScriptedProvider(responses=responses),
-        config=EndorsementConfig(n_samples=5),
+        config=EndorsementConfig(n_samples=5, question_form="support"),
     )
 
 
@@ -260,7 +260,7 @@ class TestStructuralReportToDict:
         eta = evaluate(
             bench,
             ScriptedProvider(responses=["GOOD", "BAD", "ABSTAIN", "GOOD"]),
-            config=EndorsementConfig(n_samples=1),
+            config=EndorsementConfig(n_samples=1, question_form="support"),
         )
         data = structural_report_to_dict(run_all_checks(eta, bench))
         checks = data["checks"]
@@ -685,3 +685,22 @@ class TestStructureFileFeedsReport:
         )
         assert verdict.label == "partially_defensible"
         assert any("contains 3 anomalies" in r for r in verdict.rationale)
+
+
+def test_a_new_file_reached_through_a_symlinked_directory_is_written(tmp_path: Path) -> None:
+    """``link/../eta.json`` names a new file beside the directory the link
+    points to, not the input beside the link. A lexical reading of the
+    path would refuse it."""
+    inputs = tmp_path / "inputs"
+    inputs.mkdir()
+    eta_path, bench_path = _write_inputs(inputs, defeater_verdict="GOOD")
+    (tmp_path / "far" / "deep").mkdir(parents=True)
+    (inputs / "link").symlink_to(tmp_path / "far" / "deep")
+    before = eta_path.read_bytes()
+    result = CliRunner().invoke(cli, [
+        "structure", str(eta_path), "--benchmark", str(bench_path),
+        "-o", str(inputs / "link" / ".." / eta_path.name),
+    ])
+    assert result.exit_code == 0, result.output
+    assert eta_path.read_bytes() == before
+    assert (tmp_path / "far" / eta_path.name).is_file()

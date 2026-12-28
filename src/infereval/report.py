@@ -17,8 +17,11 @@ the unmarked banner.
 The report integrates a fixed set of *analyst declarations* (the
 :class:`ConstructValidityClaims` model) with auto-collected evidence
 from optional Phase 2 artifacts (structural-coherence report, sweep
-summary, factor-effects model fit). The summary verdict is computed
-deterministically against the claims + evidence, not by the analyst.
+summary, factor-effects model fit, test-retest result). The summary
+verdict is computed deterministically, not by the analyst, from the
+claims, the benchmark and the structure and retest artifacts. The sweep
+summary and the model fit are shown in the report and are not inputs to
+the verdict.
 
 The output is structured Markdown — readable as text, version-
 controllable, and viewable as a rendered page.
@@ -27,6 +30,8 @@ controllable, and viewable as a rendered page.
 from __future__ import annotations
 
 import json
+import logging
+import math
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Literal
@@ -36,6 +41,8 @@ from pydantic import BaseModel, ConfigDict, Field
 if TYPE_CHECKING:
     from .benchmark import Benchmark
     from .evaluation import Evaluation
+
+log = logging.getLogger(__name__)
 
 
 # ---- Claims schema --------------------------------------------------------
@@ -142,10 +149,11 @@ class IdentityCriterion(BaseModel):
     # are what v0.6.0 silently presupposed without recording):
     same_provider_model_id: bool
     """Asserts that the provider + model_id is the same in both runs.
-    The evaluation JSON records this metadata; the framework can spot a
-    bare mismatch (e.g. ``openai/gpt-5.5`` vs. ``openai/gpt-5.6``) but
-    cannot distinguish a stable model from one whose provider-side
-    weights rotated under the same id."""
+    The evaluation JSON records this metadata, so a bare mismatch
+    (e.g. ``openai/gpt-5.5`` vs. ``openai/gpt-5.6``) can be read off the
+    two files, but ``infereval retest`` does not compare it, and nothing
+    in the files distinguishes a stable model from one whose
+    provider-side weights rotated under the same id."""
     cross_update_identity_asserted: bool
     """Asserts that the model-version was stable across the run window
     — no silent provider-side weight rotation. Not mechanically
@@ -212,7 +220,8 @@ class CompetingExplanationChecks(BaseModel):
     evaluations against the same benchmark have been compared via
     `infereval retest`). Required at scope ≥ ``domain_D_as_sampled``.
     At any scope, marking it True makes the supplied retest count toward
-    the verdict: undefined κ caps it at ``partially_defensible``, and
+    the verdict: undefined κ, or a result that cannot be graded, caps it
+    at ``partially_defensible``, and
     since v0.17.12 a moderately stable retest lowers it one tier and a
     substantively unstable one gives ``not_defensible``. Per the
     methodology, an evaluation
@@ -344,8 +353,9 @@ def collect_negative_findings(
     Sources:
 
     - **structure_report**: each anomaly across all checks is one finding.
-    - **sweep_summary**: instability (verdict not "stable across the sweep
-      range") is one finding.
+    - **sweep_summary**: any verdict other than "stable across the sweep
+      range" is one finding. That covers the two instability verdicts and
+      the "Insufficient data" verdict.
     - **model_fit**: factors whose Wald p > 0.05 are surfaced as
       no-significant-effect findings. When ``factor_kinds`` supplies a
       valence label for a factor, the finding's summary explicitly
@@ -355,6 +365,9 @@ def collect_negative_findings(
       affect behavior — e.g. the paraphrase axis). Unlabelled factors
       get the historical neutral summary so the analyst can read the
       valence from context.
+    - **retest_result**: each capture pair whose stability verdict is not
+      "stable" is one finding, and each flipped item is one more (at most
+      50 items are listed).
     - **decomposition_cells** (v0.8.0, closes #84): under-powered by-tag /
       by-rsr-target cells. Each cell is a dict with keys ``title`` (str),
       ``n_substantive`` (int), ``cohens_kappa`` (float | None),
@@ -381,32 +394,35 @@ def collect_negative_findings(
 
     if structure_report is not None:
         checks_raw = structure_report.get("checks", [])
-        checks = checks_raw if isinstance(checks_raw, list) else []
+        checks = checks_raw if isinstance(checks_raw, (list, tuple)) else []
         for check in checks:
             if not isinstance(check, dict):
                 continue
-            anomalies = check.get("anomalies", ()) if isinstance(check, dict) else ()
-            if not anomalies:
+            anomalies = check.get("anomalies", ())
+            if not isinstance(anomalies, (list, tuple)) or not anomalies:
                 continue
             check_name = check.get("name", "?")
             for a in anomalies:
                 if isinstance(a, dict):
                     item_id = a.get("item_id", "?")
                     expl = a.get("explanation", "")
-                    findings.append(
-                        NegativeFinding(
-                            source="structure",
-                            summary=f"{check_name} / {item_id}: {expl}",
-                        )
+                else:
+                    item_id, expl = "?", f"unreadable anomaly entry {a!r}"
+                findings.append(
+                    NegativeFinding(
+                        source="structure",
+                        summary=f"{check_name} / {item_id}: {expl}",
                     )
+                )
 
     if sweep_summary is not None:
         verdict_raw = sweep_summary.get("stability_verdict", "")
         verdict_str = str(verdict_raw).lower()
-        # The SweepResult.stability_verdict strings live in three flavours:
+        # The SweepResult.stability_verdict strings live in four flavours:
         # "stable" (positive), "moderately sensitive" (negative),
-        # "substantively" (negative). "Stable" doesn't appear in the
-        # negative ones, so its absence is the right signal.
+        # "substantively" (negative) and "Insufficient data" (reported
+        # as a finding too). "Stable" doesn't appear in the last three,
+        # so its absence is the right signal.
         if verdict_str and "stable" not in verdict_str:
             param = sweep_summary.get("parameter", "?")
             findings.append(
@@ -544,26 +560,27 @@ def compute_verdict(
     """Return the deterministic summary verdict for the claims + evidence.
 
     The verdict is computed against the *claims* file together with the
-    supplied analytical artifacts. When no artifacts are passed
-    (``structure_report=None``, ``benchmark=None``), the verdict is
+    supplied artifacts. When none is passed (``structure_report=None``,
+    ``benchmark=None``, ``retest_result=None``), the verdict is
     computed from claims alone and a "verdict computed unaudited"
-    rationale line is added so the reader can tell.
+    rationale line is added so the reader can tell. Sweep and model-fit
+    results are not inputs to the verdict.
 
     The deterministic rule, before the retest downgrade described below:
 
     - "defensible" iff every check required by the declared scope is
-      marked True AND no audited check returned a failing artifact AND
-      the carving claim is explicit (acknowledges = True iff any
-      in-principle claims are being made) AND the benchmark supports
-      an inter-analyst baseline when one is required by the scope.
+      marked True AND the carving claim is explicit (at any scope beyond
+      ``items_in_benchmark``: acknowledged, with non-empty notes) AND
+      none of the four audit caps listed below fires.
     - "not_defensible" when *more than half* of the required checks
       are missing, or when the carving is unaddressed at a scope beyond
-      ``items_in_benchmark`` (R19).
+      ``items_in_benchmark`` (R19). This holds whether or not an audit
+      cap fires: a cap is a ceiling and never lifts a verdict.
     - "partially_defensible" otherwise — including the "ran but didn't
       pass" cases (structural anomalies present, single-analyst benchmark
       with ``items_in_benchmark`` scope).
 
-    Audit caps (added in v0.5.3 from external review):
+    Audit caps (the first two added in v0.5.3 from external review):
 
     - If ``structure_report`` is supplied AND ``structural_check_run``
       is marked True AND the report contains any anomaly, the structural
@@ -575,6 +592,24 @@ def compute_verdict(
       line surfacing the panel size — agreement with a single analyst
       cannot inherit the convergent-validity guarantee that
       multi-analyst agreement carries.
+    - If ``retest_result`` is supplied AND ``test_retest_run`` is marked
+      True AND the result is substantively unstable or its κ is
+      undefined, the verdict is capped at ``partially_defensible``
+      (R22). On a multi-interval result the worst pair decides, with an
+      undefined κ ranked worst. A result or pair with no κ counts as
+      undefined whatever its ``stability_verdict`` says. So does one
+      whose ``stability_verdict`` is not recognised as stable, moderately
+      stable or substantively unstable, one whose κ is not a number
+      while its string does not itself lower the verdict, and a pair
+      whose ``retest`` record is not an object: all of these can occur
+      only in an artifact that ``infereval retest`` did not write. A
+      substantively unstable result also falls under the retest
+      downgrade below.
+    - If the scope is beyond ``items_in_benchmark`` AND
+      ``test_retest_run`` is marked True AND the claims declare no
+      identity criterion with a non-empty rationale, the verdict is
+      capped at ``partially_defensible`` (v0.6.1). This cap reads the
+      claims only, so it applies even when no artifact is passed.
 
     Retest downgrade (v0.17.12): when ``test_retest_run`` is marked
     True and the supplied retest artifact's worst pair with a defined
@@ -582,9 +617,9 @@ def compute_verdict(
     when it is "substantively unstable", the verdict is
     ``not_defensible``. See :func:`_apply_retest_downgrade`.
 
-    Backwards-compatible callers that don't pass the artifacts get
-    behaviour identical to v0.5.2 except for the additional "verdict
-    computed unaudited" rationale line.
+    Callers that pass no artifact get the verdict the claims alone
+    give (the identity-criterion cap still applies), with the additional
+    "verdict computed unaudited" rationale line.
     """
     required = _REQUIRED_CHECKS_BY_SCOPE[claims.scope.scope]
     ce = claims.competing_explanations
@@ -627,15 +662,7 @@ def compute_verdict(
         structure_report is not None
         and getattr(ce, "structural_check_run", False)
     ):
-        checks_obj = structure_report.get("checks") or []
-        checks_iter = checks_obj if isinstance(checks_obj, list) else []
-        total_anomalies = 0
-        for check in checks_iter:
-            if not isinstance(check, dict):
-                continue
-            anomalies = check.get("anomalies", ())
-            if isinstance(anomalies, (list, tuple)):
-                total_anomalies += len(anomalies)
+        total_anomalies = _count_structural_anomalies(structure_report) or 0
         if total_anomalies > 0:
             structural_failed = True
             rationale.append(
@@ -671,13 +698,21 @@ def compute_verdict(
     # if ANY captured interval is substantively unstable or has
     # undefined κ, the cap fires. Conservative reading — the mastery
     # claim has to hold at every time scale the analyst captured.
+    #
+    # v0.17.13: an artifact not written by `infereval retest` can carry
+    # a stability string the framework does not recognise, a string
+    # that contradicts its κ, or a κ that is not a number. A pair with
+    # no κ fires the cap whatever its string says, and an unrecognised
+    # string fires it like an undefined κ, with its own rationale line:
+    # such a pair cannot be graded, so it must not lift the cap. The
+    # lines for the strings `infereval retest` writes are unchanged.
     retest_failed = False
     if (
         retest_result is not None
         and getattr(ce, "test_retest_run", False)
     ):
         if _retest_is_multi_interval(retest_result):
-            worst = _retest_worst_pair(retest_result)
+            worst = _retest_worst_pair(retest_result, unreadable_pair_ranks_worst=True)
             if worst is not None:
                 worst_retest = (
                     worst.get("retest") if isinstance(worst, dict) else None
@@ -696,8 +731,16 @@ def compute_verdict(
                 retest_is_substantively_unstable = (
                     "substantively unstable" in worst_verdict_str.lower()
                 )
-                retest_undefined = worst_kappa is None
-                if retest_is_substantively_unstable or retest_undefined:
+                retest_undefined = _retest_kappa_ungradable(worst_kappa, worst_verdict_str)
+                retest_unrecognised = (
+                    _stability_rank(worst_verdict_str)
+                    == _STABILITY_RANK["undefined"]
+                )
+                if (
+                    retest_is_substantively_unstable
+                    or retest_undefined
+                    or retest_unrecognised
+                ):
                     retest_failed = True
                     n_pairs_raw = retest_result.get("pairs")
                     n_pairs = (
@@ -718,7 +761,7 @@ def compute_verdict(
                             f"estimate. Verdict capped at "
                             f"partially_defensible."
                         )
-                    else:
+                    elif retest_is_substantively_unstable:
                         flip_rate = (
                             worst_retest.get("flip_rate")
                             if isinstance(worst_retest, dict)
@@ -734,10 +777,23 @@ def compute_verdict(
                             f"supplied multi-interval retest result has "
                             f"a substantively-unstable pair at interval "
                             f"{worst_interval}s "
-                            f"(κ = {worst_kappa:+.3f}{flip_str}); the "
-                            f"headline κ_C cannot be interpreted as "
+                            f"({_kappa_or_unreadable(worst_kappa)}{flip_str}); "
+                            f"the headline κ_C cannot be interpreted as "
                             f"signal under this reliability across the "
                             f"time scales captured. Verdict capped at "
+                            f"partially_defensible."
+                        )
+                    else:
+                        rationale.append(
+                            f"`test_retest_run` is marked True, but the "
+                            f"supplied multi-interval retest result has "
+                            f"a pair at interval {worst_interval}s whose "
+                            f"`stability_verdict` "
+                            f"({worst_verdict_str!r}) was not "
+                            f"recognised as stable, moderately stable or "
+                            f"substantively unstable — the pair cannot be "
+                            f"graded, so it is treated like one with "
+                            f"undefined κ. Verdict capped at "
                             f"partially_defensible."
                         )
         else:
@@ -746,8 +802,15 @@ def compute_verdict(
             retest_is_substantively_unstable = (
                 "substantively unstable" in retest_verdict.lower()
             )
-            retest_undefined = retest_kappa is None
-            if retest_is_substantively_unstable or retest_undefined:
+            retest_undefined = _retest_kappa_ungradable(retest_kappa, retest_verdict)
+            retest_unrecognised = (
+                _stability_rank(retest_verdict) == _STABILITY_RANK["undefined"]
+            )
+            if (
+                retest_is_substantively_unstable
+                or retest_undefined
+                or retest_unrecognised
+            ):
                 retest_failed = True
                 if retest_undefined:
                     rationale.append(
@@ -757,7 +820,7 @@ def compute_verdict(
                         "ran but did not produce a usable reliability "
                         "estimate. Verdict capped at partially_defensible."
                     )
-                else:
+                elif retest_is_substantively_unstable:
                     flip_rate = retest_result.get("flip_rate")
                     flip_str = (
                         f", flip rate = {flip_rate * 100:.1f}%"
@@ -767,10 +830,20 @@ def compute_verdict(
                     rationale.append(
                         f"`test_retest_run` is marked True, but the supplied "
                         f"retest result is substantively unstable "
-                        f"(κ = {retest_kappa:+.3f}{flip_str}) — the check ran "
-                        f"but did not pass. The headline κ_C cannot be "
+                        f"({_kappa_or_unreadable(retest_kappa)}{flip_str}) — the "
+                        f"check ran but did not pass. The headline κ_C cannot be "
                         f"interpreted as signal under this reliability. "
                         f"Verdict capped at partially_defensible."
+                    )
+                else:
+                    rationale.append(
+                        f"`test_retest_run` is marked True, but the "
+                        f"`stability_verdict` of the supplied retest result "
+                        f"({retest_verdict!r}) was not recognised as "
+                        f"stable, moderately stable or substantively "
+                        f"unstable — the result cannot be graded, so it is "
+                        f"treated like one with undefined κ. Verdict capped "
+                        f"at partially_defensible."
                     )
 
     # v0.6.1 R22 second leg: at scope >= domain_D_as_sampled, R22
@@ -983,10 +1056,7 @@ def _apply_retest_downgrade(
         if _retest_is_multi_interval(retest_result)
         else ""
     )
-    # A hand-edited artifact can carry a κ that is not a number.
-    kappa_str = (
-        f"κ = {kappa:+.3f}" if isinstance(kappa, (int, float)) else "κ unreadable"
-    )
+    kappa_str = _kappa_or_unreadable(kappa)
     flips = (
         f", {flip_rate * 100:.1f}% of items flipped"
         if isinstance(flip_rate, (int, float))
@@ -1046,8 +1116,8 @@ def render_markdown(
     """Produce the construct-validity report as Markdown.
 
     Optional arguments (``structure_report``, ``sweep_summary``,
-    ``model_fit``) populate the Evidence section; when absent, that
-    section explicitly notes the missing evidence.
+    ``model_fit``, ``retest_result``) populate the Evidence section; when
+    absent, that section explicitly notes the missing evidence.
     """
     from .metrics import (
         cohens_kappa,
@@ -1266,11 +1336,34 @@ def render_markdown(
     lines.append("")
 
     if structure_report is not None:
-        total_anomalies = structure_report.get("total_anomalies", 0)
-        lines.append(
-            f"- **Structural coherence checks** (R13): "
-            f"{total_anomalies} anomalies flagged across the bundled checks."
-        )
+        # Counted from `checks`, the list section 4b and the structural
+        # audit cap read, and not taken from the file's `total_anomalies`.
+        total_anomalies = _count_structural_anomalies(structure_report)
+        declared_total = structure_report.get("total_anomalies")
+        if total_anomalies is None:
+            log.warning(
+                "report.structure.no_checks_list declared_total_anomalies=%r "
+                "— the supplied structure report has no `checks` list",
+                declared_total,
+            )
+            lines.append(
+                "- **Structural coherence checks** (R13): SUPPLIED, but the "
+                "file has no `checks` list, so no anomalies could be counted "
+                "or listed. Write the file with `infereval structure "
+                "<eta.json> --benchmark <benchmark.json> -o <path>`."
+            )
+        else:
+            if declared_total is not None and declared_total != total_anomalies:
+                log.warning(
+                    "report.structure.total_anomalies_mismatch declared=%r "
+                    "counted_from_checks=%d — using the count from `checks`",
+                    declared_total,
+                    total_anomalies,
+                )
+            lines.append(
+                f"- **Structural coherence checks** (R13): "
+                f"{total_anomalies} anomalies flagged across the bundled checks."
+            )
     else:
         lines.append("- **Structural coherence checks** (R13): NOT SUPPLIED.")
 
@@ -1451,8 +1544,76 @@ def _format_kappa(value: float | None) -> str:
     return f"{value:+.4f}"
 
 
+def _kappa_is_number(kappa: object) -> bool:
+    """True for a finite ``int`` or ``float`` (not a ``bool``)."""
+    if isinstance(kappa, bool) or not isinstance(kappa, (int, float)):
+        return False
+    try:
+        return math.isfinite(kappa)
+    except OverflowError:
+        return False
+
+
+def _kappa_or_unreadable(kappa: object) -> str:
+    """Format a retest κ for a rationale line.
+
+    A hand-edited artifact can carry a κ that is not a number; the line
+    then says so instead of raising on the format.
+    """
+    if _kappa_is_number(kappa):
+        return f"κ = {kappa:+.3f}"
+    return "κ unreadable"
+
+
+def _retest_kappa_ungradable(kappa: object, verdict_str: str) -> bool:
+    """True when a retest record has no κ to stand behind its grade.
+
+    That is the case when κ is absent, and when κ is present but is not
+    a number while the stability string does not itself lower the
+    verdict ("moderately stable" and "substantively unstable" are read
+    from the string, as the downgrade reads them). ``infereval retest``
+    writes a number or ``None``, so for its artifacts this is exactly
+    ``kappa is None``.
+    """
+    if kappa is None:
+        return True
+    if _kappa_is_number(kappa):
+        return False
+    return _stability_rank(verdict_str) not in (
+        _STABILITY_RANK["moderately stable"],
+        _STABILITY_RANK["substantively unstable"],
+    )
+
+
 def _human_label_for_check(name: str) -> str:
     return name.replace("_", " ").capitalize()
+
+
+def _count_structural_anomalies(structure_report: dict[str, object]) -> int | None:
+    """Count the anomalies across a structure report's ``checks`` list.
+
+    The Evidence line (section 4) and the structural audit cap in
+    :func:`compute_verdict` both use this count. It is computed from
+    ``checks`` and is not taken from the file's own ``total_anomalies``
+    key, so the two name the same number whatever that key says and
+    whether or not it is present. Every entry of a check's ``anomalies``
+    list counts, as section 4b lists every entry.
+
+    Returns ``None`` when the report has no ``checks`` list (or tuple,
+    which is what ``dataclasses.asdict`` gives) at all, so such a
+    report is not rendered as "0 anomalies".
+    """
+    checks_obj = structure_report.get("checks")
+    if not isinstance(checks_obj, (list, tuple)):
+        return None
+    total = 0
+    for check in checks_obj:
+        if not isinstance(check, dict):
+            continue
+        anomalies = check.get("anomalies", ())
+        if isinstance(anomalies, (list, tuple)):
+            total += len(anomalies)
+    return total
 
 
 # v0.13.0: stability-verdict ordering for worst-case selection. Lower
@@ -1504,12 +1665,24 @@ def _retest_is_multi_interval(retest_result: dict[str, object]) -> bool:
 
 def _retest_worst_pair(
     retest_result: dict[str, object],
+    *,
+    unreadable_pair_ranks_worst: bool = False,
 ) -> dict[str, object] | None:
     """Return the worst-case pair (by stability rank) from a multi-interval artifact.
 
     Returns ``None`` if the artifact has no pairs or isn't
     multi-interval. Ties broken by the largest interval (later
     captures matter more for the methodological claim).
+
+    A pair with no κ to stand behind its grade
+    (:func:`_retest_kappa_ungradable`) ranks as undefined whatever its
+    ``stability_verdict`` says, so no other pair can displace it. For an
+    artifact written by ``infereval retest`` this changes nothing: the
+    string says "undefined" exactly when κ is ``None``.
+
+    With ``unreadable_pair_ranks_worst`` (the R22 audit cap), a pair
+    whose ``retest`` is not an object ranks as undefined too; the
+    renderers leave such a pair out.
     """
     if not _retest_is_multi_interval(retest_result):
         return None
@@ -1523,9 +1696,13 @@ def _retest_worst_pair(
             continue
         retest_dict = pair.get("retest")
         if not isinstance(retest_dict, dict):
-            continue
+            if not unreadable_pair_ranks_worst:
+                continue
+            retest_dict = {}
         verdict_str = str(retest_dict.get("stability_verdict", ""))
         rank = _stability_rank(verdict_str)
+        if _retest_kappa_ungradable(retest_dict.get("test_retest_kappa"), verdict_str):
+            rank = _STABILITY_RANK["undefined"]
         interval_raw = pair.get("interval_s", 0)
         interval = interval_raw if isinstance(interval_raw, int) else 0
         key = (rank, interval)
@@ -1860,6 +2037,9 @@ def _render_retest_multi_interval(
         lines.append(
             "- **Overall verdict**: no pairs supplied "
             "(MultiIntervalRetestResult artifact carries an empty `pairs` list)."
+            if not pairs
+            else "- **Overall verdict**: none (no pair of the supplied "
+            "artifact carries a readable `retest` record)."
         )
 
     # Identity-criterion clause. The criterion is one-shot at the
