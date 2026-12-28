@@ -32,7 +32,7 @@ class TestLogPathOnEvaluate:
         evaluate(
             bench,
             provider,
-            config=EndorsementConfig(n_samples=3),
+            config=EndorsementConfig(n_samples=3, question_form="support"),
             run_id="run-A",
             log_path=log_path,
         )
@@ -53,7 +53,7 @@ class TestLogPathOnEvaluate:
         evaluate(
             bench,
             provider,
-            config=EndorsementConfig(n_samples=2),
+            config=EndorsementConfig(n_samples=2, question_form="support"),
             run_id="run-B",
             log_path=log_path,
         )
@@ -69,7 +69,7 @@ class TestLogPathOnEvaluate:
         evaluate(
             bench,
             provider,
-            config=EndorsementConfig(n_samples=2),
+            config=EndorsementConfig(n_samples=2, question_form="support"),
             log_path=log_path,
         )
         sample_events = [
@@ -95,7 +95,7 @@ class TestLogPathOnEvaluate:
         evaluate(
             bench,
             provider,
-            config=EndorsementConfig(n_samples=3),
+            config=EndorsementConfig(n_samples=3, question_form="support"),
             log_path=log_path,
         )
         item_completed = [
@@ -114,7 +114,7 @@ class TestLogPathOnEvaluate:
         evaluate(
             bench,
             provider,
-            config=EndorsementConfig(n_samples=1),
+            config=EndorsementConfig(n_samples=1, question_form="support"),
             log_path=log_path,
         )
         events = _load_jsonl(log_path)
@@ -129,7 +129,7 @@ class TestLogPathOnEvaluate:
         # Should not create any files in tmp_path
         evaluate(
             bench, provider,
-            config=EndorsementConfig(n_samples=1),
+            config=EndorsementConfig(n_samples=1, question_form="support"),
             log_path=None,
         )
         assert list(tmp_path.iterdir()) == []
@@ -155,6 +155,7 @@ class TestCliLogFlag:
                     "--output", str(out_path),
                     "--n-samples", "1",
                     "--log", str(log_path),
+                    "--question-form", "support",
                 ],
             )
         assert result.exit_code == 0, result.output
@@ -178,6 +179,7 @@ class TestCliLogFlag:
                     "--provider", "openai", "--model", "gpt-4o-mini",
                     "--output", str(out_path),
                     "--n-samples", "1",
+                    "--question-form", "support",
                 ],
             )
         assert result.exit_code == 0, result.output
@@ -199,6 +201,7 @@ class TestCliLogFlag:
                     "--output", str(out_path),
                     "--n-samples", "1",
                     "--log", str(log_path),
+                    "--question-form", "support",
                 ],
             )
         assert result.exit_code == 0

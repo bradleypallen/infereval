@@ -119,7 +119,9 @@ class TestSpecs:
 class TestConsent:
     @pytest.mark.parametrize("randomize", [True, False])
     def test_consent_block_first_then_branch_to_end(self, randomize: bool) -> None:
-        qsf, _ = build_qsf(_pulm(), randomize_items=randomize, consent=CONSENT)
+        qsf, _ = build_qsf(
+            _pulm(), randomize_items=randomize, consent=CONSENT, question_form="support"
+        )
         qs = _questions(qsf)
         flow = _element(qsf, "FL")["Flow"]
         consent_block = _block_of(qsf, qs["consent"]["QuestionID"])
@@ -136,7 +138,7 @@ class TestConsent:
         assert branch["Flow"][0]["Options"]["SurveyTermination"] == "DefaultMessage"
 
     def test_questions_render_spec(self) -> None:
-        qs = _questions(build_qsf(_pulm(), consent=CONSENT)[0])
+        qs = _questions(build_qsf(_pulm(), consent=CONSENT, question_form="support")[0])
         assert qs["consent_information"]["QuestionType"] == "DB"
         assert qs["consent_information"]["QuestionText"] == CONSENT.information
         st = qs["consent_statements"]
@@ -148,7 +150,7 @@ class TestConsent:
         assert [c["Display"] for c in dec["Choices"].values()] == [CONSENT.agree, CONSENT.decline]
 
     def test_branch_ends_on_decline_or_any_unticked_statement(self) -> None:
-        qsf, _ = build_qsf(_pulm(), consent=CONSENT)
+        qsf, _ = build_qsf(_pulm(), consent=CONSENT, question_form="support")
         qs = _questions(qsf)
         dec, st = qs["consent"]["QuestionID"], qs["consent_statements"]["QuestionID"]
         cond = _element(qsf, "FL")["Flow"][1]["BranchLogic"]["0"]
@@ -165,6 +167,7 @@ class TestConsent:
         qsf, _ = build_qsf(
             _pulm(), consent=CONSENT,
             prolific_completion_code="DONE1234", prolific_no_consent_code="NOCONS12",
+            question_form="support",
         )
         flow = _element(qsf, "FL")["Flow"]
         assert flow[0]["Type"] == "EmbeddedData"  # Prolific ids captured before consent
@@ -179,10 +182,11 @@ class TestConsent:
 
     @pytest.mark.parametrize("randomize", [True, False])
     def test_flow_ids_unique_and_item_flow_unchanged(self, randomize: bool) -> None:
-        base, _ = build_qsf(_pulm(), randomize_items=randomize)
+        base, _ = build_qsf(_pulm(), randomize_items=randomize, question_form="support")
         qsf, _ = build_qsf(
             _pulm(), randomize_items=randomize, consent=CONSENT, practice=PRACTICE,
             prolific_completion_code="DONE1234",
+            question_form="support",
         )
         flow, base_flow = _element(qsf, "FL"), _element(base, "FL")
         ids = ["FL_1", *_flow_ids(flow["Flow"])]
@@ -197,8 +201,9 @@ class TestConsent:
         data["items"][0]["id"] = "practice_c1"
         clash = Benchmark.model_validate(data)
         with pytest.raises(ValueError, match="reserved"):
-            build_qsf(clash, practice=PRACTICE)
-        build_qsf(clash)  # without session pages the tag is allowed, as before
+            build_qsf(clash, practice=PRACTICE, question_form="support")
+        # without session pages the tag is allowed, as before
+        build_qsf(clash, question_form="support")
 
 
 class TestPractice:
@@ -206,10 +211,12 @@ class TestPractice:
     def test_rendered_like_items_and_placed_after_intro(self, header_mode: str) -> None:
         bench = _pulm()
         if header_mode == "instructions" and (
-            render_survey_question(bench, bench.items[0]).stem is None
+            render_survey_question(bench, bench.items[0], question_form="support").stem is None
         ):
             pytest.skip("default frame has no survey_stem")
-        qsf, mapping = build_qsf(bench, practice=PRACTICE, header_mode=header_mode)
+        qsf, mapping = build_qsf(
+            bench, practice=PRACTICE, header_mode=header_mode, question_form="support"
+        )
         qs = _questions(qsf)
         item_q = qs[mapping[0]["verdict_data_export_tag"]]
         kettle = qs["practice_kettle"]
@@ -235,7 +242,9 @@ class TestPractice:
             assert intro["BlockElements"][order.index(qid) - 1] == {"Type": "Page Break"}
 
     def test_practice_outside_randomizer(self) -> None:
-        qsf, _ = build_qsf(_pulm(), practice=PRACTICE, randomize_items=True)
+        qsf, _ = build_qsf(
+            _pulm(), practice=PRACTICE, randomize_items=True, question_form="support"
+        )
         rand = next(n for n in _element(qsf, "FL")["Flow"] if n["Type"] == "BlockRandomizer")
         randomized = {n["ID"] for n in rand["Flow"]}
         qs = _questions(qsf)
@@ -263,14 +272,14 @@ class TestImport:
         return path
 
     def test_session_columns_not_parsed_as_verdicts(self, tmp_path: Path) -> None:
-        got = parse_qualtrics_csv(self._write(tmp_path, decline_row=False))
-        plain = parse_qualtrics_csv(FIXTURE)
+        got = parse_qualtrics_csv(self._write(tmp_path, decline_row=False), question_form="support")
+        plain = parse_qualtrics_csv(FIXTURE, question_form="support")
         assert [r.verdicts for r in got] == [r.verdicts for r in plain]
 
     def test_decliners_are_dropped(self, tmp_path: Path) -> None:
-        got = parse_qualtrics_csv(self._write(tmp_path, decline_row=True))
+        got = parse_qualtrics_csv(self._write(tmp_path, decline_row=True), question_form="support")
         assert "R_declined" not in {r.response_id for r in got}
-        assert len(got) == len(parse_qualtrics_csv(FIXTURE))
+        assert len(got) == len(parse_qualtrics_csv(FIXTURE, question_form="support"))
 
 
 class TestCli:
@@ -282,6 +291,7 @@ class TestCli:
             "survey", "export", str(PULM_PATH), "-o", str(out),
             "--consent", str(c), "--practice", str(p),
             "--prolific-completion-code", "DONE1234", "--prolific-no-consent-code", "NOCONS12",
+            "--question-form", "support",
         ])
         assert result.exit_code == 0, result.output
         qs = _questions(json.loads(out.read_text()))

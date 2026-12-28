@@ -54,7 +54,7 @@ class TestRunLogProvenance:
         evaluate(
             _bench(),
             ScriptedProvider(responses=["GOOD"] * 5),
-            config=EndorsementConfig(n_samples=2),
+            config=EndorsementConfig(n_samples=2, question_form="support"),
             log_path=log,
             run_id="prov-run",
         )
@@ -79,7 +79,7 @@ class TestPromptDeterminism:
             evaluate(
                 _bench(),
                 ScriptedProvider(responses=["GOOD"] * 5),
-                config=EndorsementConfig(n_samples=1),
+                config=EndorsementConfig(n_samples=1, question_form="support"),
                 log_path=log,
                 run_id=run,
             )
@@ -109,7 +109,7 @@ class TestRunStartedConfigConsistency:
         evaluate(
             _bench(),
             ScriptedProvider(responses=["GOOD"] * 5),
-            config=EndorsementConfig(n_samples=1),
+            config=EndorsementConfig(n_samples=1, question_form="support"),
             verification_prompt=vp,
             log_path=log,
             run_id="consistency-run",

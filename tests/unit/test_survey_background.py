@@ -56,7 +56,7 @@ class TestSpec:
 class TestExport:
     def test_closed_question_replaces_free_text(self) -> None:
         bench = Benchmark.load(PULM_PATH)
-        q = _expertise(build_qsf(bench, background=SPEC)[0])
+        q = _expertise(build_qsf(bench, background=SPEC, question_form="support")[0])
         assert q["QuestionID"] == "QID1"
         assert (q["QuestionType"], q["Selector"]) == ("MC", "SAVR")
         assert q["QuestionText"] == PROMPT
@@ -64,7 +64,7 @@ class TestExport:
         assert q["Validation"]["Settings"]["ForceResponse"] == "ON"
 
     def test_default_is_free_text(self) -> None:
-        q = _expertise(build_qsf(Benchmark.load(PULM_PATH))[0])
+        q = _expertise(build_qsf(Benchmark.load(PULM_PATH), question_form="support")[0])
         assert q["QuestionType"] == "TE"
         assert q["Validation"]["Settings"]["ForceResponse"] == "OFF"
 
@@ -78,7 +78,9 @@ class TestImport:
         path = tmp_path / "r.csv"
         with path.open("w", encoding="utf-8", newline="") as fh:
             csv.writer(fh).writerows([header, header, ["{}"] * len(header), *rows])
-        merged = merge_respondents(bench, parse_qualtrics_csv(path), analyst_id_prefix="p-")
+        merged = merge_respondents(
+            bench, parse_qualtrics_csv(path, question_form="support"), analyst_id_prefix="p-"
+        )
         assert [a.expertise_description for a in merged.analysts[1:]] == list(CHOICES)
 
 
@@ -92,7 +94,11 @@ class TestCli:
         bench, spec = self._paths(tmp_path)
         out = tmp_path / "s.qsf"
         result = CliRunner().invoke(
-            cli, ["survey", "export", str(bench), "-o", str(out), "--background", str(spec)]
+            cli,
+            [
+                "survey", "export", str(bench), "-o", str(out), "--background", str(spec),
+                "--question-form", "support",
+            ],
         )
         assert result.exit_code == 0, result.output
         assert "Background: one closed question (None / Some / A degree)" in result.output

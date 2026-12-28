@@ -114,7 +114,8 @@ class TestSpec:
 class TestExport:
     def test_flow_counterbalances_core_and_rotated(self) -> None:
         qsf, _ = build_qsf(
-            _bench(), header_mode="instructions", quality=QUALITY, assignment=SPEC
+            _bench(), header_mode="instructions", quality=QUALITY, assignment=SPEC,
+            question_form="support",
         )
         names = _block_names(qsf)
         flow = _flow(qsf)
@@ -143,7 +144,9 @@ class TestExport:
         assert len(ids) == len(set(ids))
 
     def test_item_flow_ids_unchanged_without_assignment(self) -> None:
-        plain, _ = build_qsf(_bench(), header_mode="instructions", quality=QUALITY)
+        plain, _ = build_qsf(
+            _bench(), header_mode="instructions", quality=QUALITY, question_form="support"
+        )
         rand = next(n for n in _flow(plain) if n["Type"] == "BlockRandomizer")
         assert rand["FlowID"] == "FL_3"
         assert rand["SubSet"] == len(rand["Flow"]) == 30 + 3
@@ -151,11 +154,16 @@ class TestExport:
 
     def test_refusals(self) -> None:
         with pytest.raises(ValueError, match="needs randomize_items"):
-            build_qsf(_bench(), randomize_items=False, assignment=SPEC)
+            build_qsf(_bench(), randomize_items=False, assignment=SPEC, question_form="support")
         with pytest.raises(ValueError, match="must be core items.*c9"):
-            build_qsf(_bench(), assignment=SPEC, quality=QualitySpec(repeats=("c9",)))
+            build_qsf(
+                _bench(),
+                assignment=SPEC,
+                quality=QualitySpec(repeats=("c9",)),
+                question_form="support",
+            )
         with pytest.raises(ValueError, match="not in the benchmark"):
-            build_qsf(_bench(), assignment=AssignmentSpec(("zz",), 1))
+            build_qsf(_bench(), assignment=AssignmentSpec(("zz",), 1), question_form="support")
 
 
 def _csv(tmp_path: Path, shown: list[list[str]], *, display_order: bool = False) -> Path:
@@ -187,7 +195,7 @@ class TestImport:
         bench = _bench()
         shown = [list(CORE) + _rotated(0), list(CORE) + _rotated(8), list(CORE) + _rotated(16)]
         path = _csv(tmp_path, shown, display_order=True)
-        respondents = parse_qualtrics_csv(path, choices=tuple(VERDICTS))
+        respondents = parse_qualtrics_csv(path, choices=tuple(VERDICTS), question_form="support")
         merged = merge_respondents(bench, respondents, assignment=SPEC)
         assert len(merged.analysts) == 1 + 3
         for item in merged.items:
@@ -208,14 +216,20 @@ class TestImport:
         bench = _bench()
         too_few = _csv(tmp_path, [list(CORE) + _rotated(0, K - 1)])
         with pytest.raises(IncompleteRespondentError, match=f"rated {K - 1} rotated.*expected {K}"):
-            merge_respondents(bench, parse_qualtrics_csv(too_few, choices=tuple(VERDICTS)),
-                              assignment=SPEC)
+            merge_respondents(
+                bench,
+                parse_qualtrics_csv(too_few, choices=tuple(VERDICTS), question_form="support"),
+                assignment=SPEC,
+            )
         no_core = _csv(tmp_path, [list(CORE[1:]) + _rotated(0)])
         with pytest.raises(IncompleteRespondentError, match="missing verdicts on 1 item"):
-            merge_respondents(bench, parse_qualtrics_csv(no_core, choices=tuple(VERDICTS)),
-                              assignment=SPEC)
+            merge_respondents(
+                bench,
+                parse_qualtrics_csv(no_core, choices=tuple(VERDICTS), question_form="support"),
+                assignment=SPEC,
+            )
         partial = merge_respondents(
-            bench, parse_qualtrics_csv(no_core, choices=tuple(VERDICTS)),
+            bench, parse_qualtrics_csv(no_core, choices=tuple(VERDICTS), question_form="support"),
             assignment=SPEC, require_complete=False,
         )
         assert partial.items[0].analyst_verdicts[-1] is None
@@ -233,7 +247,10 @@ class TestMetricsWithUnrated:
         bench = _bench()
         shown = [list(CORE) + _rotated(0), list(CORE) + _rotated(8)]
         merged = merge_respondents(
-            bench, parse_qualtrics_csv(_csv(tmp_path, shown), choices=tuple(VERDICTS)),
+            bench,
+            parse_qualtrics_csv(
+                _csv(tmp_path, shown), choices=tuple(VERDICTS), question_form="support"
+            ),
             assignment=SPEC,
         )
         from infereval.evaluation import Evaluation, EvaluationItem
@@ -270,6 +287,7 @@ class TestCli:
         result = runner.invoke(cli, [
             "survey", "export", str(bench_path), "-o", str(tmp_path / "s.qsf"),
             "--header-mode", "instructions", "--assignment", str(spec_path),
+            "--question-form", "support",
         ])
         assert result.exit_code == 0, result.output
         assert "Assignment: 6 core items for everyone, plus 8 of the other 24" in result.output
@@ -279,6 +297,7 @@ class TestCli:
         result = runner.invoke(cli, [
             "survey", "import", str(bench_path), "-r", str(path), "-o", str(out),
             "--assignment", str(spec_path),
+            "--question-form", "support",
         ])
         assert result.exit_code == 0, result.output
         assert "new ratings per rotated item min 0, max 2" in result.output

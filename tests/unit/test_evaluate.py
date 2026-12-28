@@ -41,7 +41,7 @@ class TestEvaluateStopSign:
         eta = evaluate(
             bench,
             provider,
-            config=EndorsementConfig(n_samples=3),
+            config=EndorsementConfig(n_samples=3, question_form="support"),
             params=ProviderParams(temperature=0.0, max_tokens=8),
             run_id="test-run-1",
         )
@@ -62,7 +62,7 @@ class TestEvaluateStopSign:
         eta = evaluate(
             bench,
             provider,
-            config=EndorsementConfig(n_samples=2),
+            config=EndorsementConfig(n_samples=2, question_form="support"),
             params=ProviderParams(temperature=0.3, max_tokens=12, seed=123),
         )
         assert eta.model.provider == "mock"
@@ -74,7 +74,9 @@ class TestEvaluateStopSign:
     def test_records_timing_and_framework_version(self) -> None:
         bench = _stop_sign()
         provider = ScriptedProvider(responses=["GOOD"] * 50)
-        eta = evaluate(bench, provider, config=EndorsementConfig(n_samples=2))
+        eta = evaluate(
+            bench, provider, config=EndorsementConfig(n_samples=2, question_form="support")
+        )
         assert eta.started_at is not None
         assert eta.finished_at is not None
         assert eta.finished_at >= eta.started_at
@@ -83,7 +85,9 @@ class TestEvaluateStopSign:
     def test_endorsement_config_id_propagated(self) -> None:
         bench = _stop_sign()
         provider = ScriptedProvider(responses=["GOOD"] * 50)
-        eta = evaluate(bench, provider, config=EndorsementConfig(n_samples=2))
+        eta = evaluate(
+            bench, provider, config=EndorsementConfig(n_samples=2, question_form="support")
+        )
         # Default prompt id is "default-v1"
         assert eta.endorsement_config.verification_prompt_id == "default-v1"
         assert eta.endorsement_config.n_samples == 2
@@ -96,7 +100,11 @@ class TestPerItemBreakdown:
     def test_samples_recorded_per_item(self) -> None:
         bench = _stop_sign()
         provider = ScriptedProvider(responses=["GOOD"] * 100)
-        eta = evaluate(bench, provider, config=EndorsementConfig(n_samples=5))
+        eta = evaluate(
+            bench,
+            provider,
+            config=EndorsementConfig(n_samples=5, question_form="support"),
+        )
         for item in eta.items:
             assert len(item.samples) == 5
             for s in item.samples:
@@ -106,7 +114,11 @@ class TestPerItemBreakdown:
     def test_majority_vote_attached(self) -> None:
         bench = _stop_sign()
         provider = ScriptedProvider(responses=["GOOD"] * 100)
-        eta = evaluate(bench, provider, config=EndorsementConfig(n_samples=5))
+        eta = evaluate(
+            bench,
+            provider,
+            config=EndorsementConfig(n_samples=5, question_form="support"),
+        )
         for item in eta.items:
             assert item.majority_vote is not None
             assert item.majority_vote.verdict == Verdict.GOOD
@@ -116,7 +128,11 @@ class TestPerItemBreakdown:
         bench = _stop_sign()
         # Schedule alternating GOOD/BAD to force ties.
         provider = ScriptedProvider(responses=["GOOD", "BAD"] * 100)
-        eta = evaluate(bench, provider, config=EndorsementConfig(n_samples=4))
+        eta = evaluate(
+            bench,
+            provider,
+            config=EndorsementConfig(n_samples=4, question_form="support"),
+        )
         # With n=4 and alternating GOOD/BAD, every item gets 2-2 -> abstain (default)
         for item in eta.items:
             assert item.model_verdict == Verdict.ABSTAIN
@@ -137,7 +153,9 @@ class TestBenchmarkHash:
     def test_hash_recorded_in_evaluation(self) -> None:
         bench = _stop_sign()
         provider = ScriptedProvider(responses=["GOOD"] * 50)
-        eta = evaluate(bench, provider, config=EndorsementConfig(n_samples=1))
+        eta = evaluate(
+            bench, provider, config=EndorsementConfig(n_samples=1, question_form="support")
+        )
         assert eta.benchmark_hash == canonical_benchmark_hash(bench)
 
     def test_hash_changes_when_benchmark_changes(self) -> None:
@@ -158,7 +176,9 @@ class TestEvaluateOutputRoundTrips:
     def test_evaluation_serializes_and_validates(self, tmp_path: Path) -> None:
         bench = _stop_sign()
         provider = ScriptedProvider(responses=["GOOD"] * 50)
-        eta = evaluate(bench, provider, config=EndorsementConfig(n_samples=2))
+        eta = evaluate(
+            bench, provider, config=EndorsementConfig(n_samples=2, question_form="support")
+        )
         path = tmp_path / "eval.json"
         eta.dump(path)
         # Reload via JSON Schema -> Pydantic
@@ -168,7 +188,9 @@ class TestEvaluateOutputRoundTrips:
     def test_round_trip_preserves_samples(self, tmp_path: Path) -> None:
         bench = _stop_sign()
         provider = ScriptedProvider(responses=["GOOD with a note", "GOOD!", "GOOD."] * 20)
-        eta = evaluate(bench, provider, config=EndorsementConfig(n_samples=3))
+        eta = evaluate(
+            bench, provider, config=EndorsementConfig(n_samples=3, question_form="support")
+        )
         text = eta.dumps()
         eta2 = Evaluation.loads(text)
         for i, item in enumerate(eta.items):
@@ -185,7 +207,11 @@ class TestFrameFromEvaluation:
         provider = ScriptedProvider(
             responses=(["GOOD"] * 3) * 3 + ["BAD"] * 3
         )
-        eta = evaluate(bench, provider, config=EndorsementConfig(n_samples=3))
+        eta = evaluate(
+            bench,
+            provider,
+            config=EndorsementConfig(n_samples=3, question_form="support"),
+        )
         bearers = bench.runtime_bearers()
         frame = DerivedFrame.from_endorsements(bearers, eta.endorsements())
 
@@ -224,7 +250,9 @@ class TestReferencesPropagation:
     def test_corpus_references_propagated_to_evaluation(self) -> None:
         bench = self._bench_with_refs()
         provider = ScriptedProvider(responses=["GOOD"])
-        eta = evaluate(bench, provider, config=EndorsementConfig(n_samples=1))
+        eta = evaluate(
+            bench, provider, config=EndorsementConfig(n_samples=1, question_form="support")
+        )
         assert len(eta.references) == 2
         assert eta.references[0].citation == "Simonelli (2026). The Stop Sign Dialogue."
         assert eta.references[1].doi == "10.0/test"
@@ -232,7 +260,9 @@ class TestReferencesPropagation:
     def test_item_references_propagated_to_evaluation_items(self) -> None:
         bench = self._bench_with_refs()
         provider = ScriptedProvider(responses=["GOOD"])
-        eta = evaluate(bench, provider, config=EndorsementConfig(n_samples=1))
+        eta = evaluate(
+            bench, provider, config=EndorsementConfig(n_samples=1, question_form="support")
+        )
         # The stop-sign benchmark file orders items differently from how
         # they appear in source; find the one whose id matches whatever
         # _bench_with_refs() decorated. We added refs to bench.items[0]
@@ -251,7 +281,9 @@ class TestReferencesPropagation:
     def test_references_survive_dump_load_round_trip(self, tmp_path: Path) -> None:
         bench = self._bench_with_refs()
         provider = ScriptedProvider(responses=["GOOD"])
-        eta = evaluate(bench, provider, config=EndorsementConfig(n_samples=1))
+        eta = evaluate(
+            bench, provider, config=EndorsementConfig(n_samples=1, question_form="support")
+        )
         path = tmp_path / "eta.json"
         eta.dump(path)
         reloaded = Evaluation.load(path)
@@ -266,7 +298,9 @@ class TestReferencesPropagation:
         # an evaluation with all-empty references at both levels.
         bench = _stop_sign()
         provider = ScriptedProvider(responses=["GOOD"])
-        eta = evaluate(bench, provider, config=EndorsementConfig(n_samples=1))
+        eta = evaluate(
+            bench, provider, config=EndorsementConfig(n_samples=1, question_form="support")
+        )
         assert eta.references == []
         assert all(it.references == [] for it in eta.items)
 
@@ -296,19 +330,31 @@ class TestParaphraseVariantInEvaluation:
     def test_default_variant_is_zero(self) -> None:
         bench = _stop_sign()
         provider = ScriptedProvider(responses=["GOOD"])
-        eta = evaluate(bench, provider, config=EndorsementConfig(n_samples=1))
+        eta = evaluate(
+            bench, provider, config=EndorsementConfig(n_samples=1, question_form="support")
+        )
         assert eta.paraphrase_variant == 0
 
     def test_variant_recorded_when_supplied(self) -> None:
         bench = _stop_sign()
         provider = ScriptedProvider(responses=["GOOD"])
-        eta = evaluate(bench, provider, config=EndorsementConfig(n_samples=1), variant=3)
+        eta = evaluate(
+            bench,
+            provider,
+            config=EndorsementConfig(n_samples=1, question_form="support"),
+            variant=3,
+        )
         assert eta.paraphrase_variant == 3
 
     def test_variant_survives_dump_load(self, tmp_path: Path) -> None:
         bench = _stop_sign()
         provider = ScriptedProvider(responses=["GOOD"])
-        eta = evaluate(bench, provider, config=EndorsementConfig(n_samples=1), variant=2)
+        eta = evaluate(
+            bench,
+            provider,
+            config=EndorsementConfig(n_samples=1, question_form="support"),
+            variant=2,
+        )
         path = tmp_path / "eta.json"
         eta.dump(path)
         reloaded = Evaluation.load(path)

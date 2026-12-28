@@ -68,7 +68,7 @@ def _bench_dict(*, with_rationales: bool, divergent: bool = False) -> dict:
 def _eta(bench: Benchmark):
     """Evaluate the 2-item bench against a scripted GOOD/GOOD provider."""
     provider = ScriptedProvider(responses=["GOOD"] * 8)
-    return evaluate(bench, provider, config=EndorsementConfig(n_samples=1))
+    return evaluate(bench, provider, config=EndorsementConfig(n_samples=1, question_form="support"))
 
 
 # ---- AR8: propagation from benchmark item into evaluation item ----------

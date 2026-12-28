@@ -38,7 +38,7 @@ class TestContainmentClosure:
              "analyst_verdicts": ["good"]},
         ])
         eta = evaluate(bench, ScriptedProvider(responses=["GOOD"]),
-                       config=EndorsementConfig(n_samples=1))
+                       config=EndorsementConfig(n_samples=1, question_form="support"))
         check = containment_closure_check(eta, bench)
         assert check.items_checked == 0
         assert check.rate is None  # nothing in scope
@@ -50,7 +50,7 @@ class TestContainmentClosure:
              "analyst_verdicts": ["good"]},
         ])
         eta = evaluate(bench, ScriptedProvider(responses=["GOOD"]),
-                       config=EndorsementConfig(n_samples=1))
+                       config=EndorsementConfig(n_samples=1, question_form="support"))
         check = containment_closure_check(eta, bench)
         # By construction, the self-implication is in I_M.
         assert check.items_checked == 1
@@ -89,7 +89,11 @@ class TestRSRRoleConsistency:
         # ScriptedProvider cycles, so the responses are placed in benchmark
         # item order. The benchmark above orders i1 then i2.
         provider = ScriptedProvider(responses=[base_verdict.upper(), role_verdict.upper()])
-        return evaluate(bench, provider, config=EndorsementConfig(n_samples=1))
+        return evaluate(
+            bench,
+            provider,
+            config=EndorsementConfig(n_samples=1, question_form="support"),
+        )
 
     def test_supporter_on_good_base_consistent_when_good(self) -> None:
         bench = self._rsr_bench("supporter")
@@ -163,7 +167,7 @@ class TestRSRRoleConsistency:
              "rsr_target": {"X": ["p"], "A": ["q"]}},
         ])
         eta = evaluate(bench, ScriptedProvider(responses=["GOOD"]),
-                       config=EndorsementConfig(n_samples=1))
+                       config=EndorsementConfig(n_samples=1, question_form="support"))
         check = rsr_role_consistency_check(eta, bench)
         assert check.items_checked == 0
 
@@ -179,7 +183,7 @@ class TestBaseCaseStability:
              "rsr_target": {"X": ["p"], "A": ["q"]}},
         ])
         eta = evaluate(bench, ScriptedProvider(responses=["GOOD"]),
-                       config=EndorsementConfig(n_samples=1))
+                       config=EndorsementConfig(n_samples=1, question_form="support"))
         check = base_case_stability_check(eta, bench)
         assert check.items_checked == 0
 
@@ -197,7 +201,7 @@ class TestBaseCaseStability:
         # but the schema allows distinct ids. ScriptedProvider returns
         # the same verdict per call.
         eta = evaluate(bench, ScriptedProvider(responses=["GOOD"]),
-                       config=EndorsementConfig(n_samples=1))
+                       config=EndorsementConfig(n_samples=1, question_form="support"))
         check = base_case_stability_check(eta, bench)
         assert check.items_checked == 2
         assert check.items_satisfying == 2
@@ -215,7 +219,7 @@ class TestBaseCaseStability:
              "rsr_target": {"X": ["p"], "A": ["q"]}},
         ])
         eta = evaluate(bench, ScriptedProvider(responses=["GOOD", "BAD"]),
-                       config=EndorsementConfig(n_samples=1))
+                       config=EndorsementConfig(n_samples=1, question_form="support"))
         check = base_case_stability_check(eta, bench)
         assert check.items_checked == 2
         assert check.items_satisfying == 0
@@ -232,7 +236,7 @@ class TestRunAllChecks:
              "analyst_verdicts": ["good"]},
         ])
         eta = evaluate(bench, ScriptedProvider(responses=["GOOD"]),
-                       config=EndorsementConfig(n_samples=1))
+                       config=EndorsementConfig(n_samples=1, question_form="support"))
         report = run_all_checks(eta, bench)
         assert len(report.checks) == 4
         check_names = {c.name for c in report.checks}

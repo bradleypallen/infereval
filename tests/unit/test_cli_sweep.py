@@ -42,6 +42,7 @@ class TestSweepCoherenceFrame:
                     "--values", "1,2",
                     "--out-dir", str(tmp_path),
                     "--coherence-frame", "defeasible-coherence-explicit-v1",
+                    "--question-form", "support",
                 ],
             )
         assert result.exit_code == 0, result.output

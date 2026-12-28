@@ -142,7 +142,9 @@ class TestRenderingSection4b:
 
         bench = Benchmark.load(STOP_SIGN_PATH)
         provider = ScriptedProvider(responses=["GOOD"] * 8)
-        eta = evaluate(bench, provider, config=EndorsementConfig(n_samples=1))
+        eta = evaluate(
+            bench, provider, config=EndorsementConfig(n_samples=1, question_form="support")
+        )
         claims = ConstructValidityClaims.stub()
         md = render_markdown(
             evaluation=eta,
@@ -168,7 +170,9 @@ class TestRenderingSection4b:
 
         bench = Benchmark.load(STOP_SIGN_PATH)
         provider = ScriptedProvider(responses=["GOOD"] * 8)
-        eta = evaluate(bench, provider, config=EndorsementConfig(n_samples=1))
+        eta = evaluate(
+            bench, provider, config=EndorsementConfig(n_samples=1, question_form="support")
+        )
         claims = ConstructValidityClaims.stub()
         md = render_markdown(
             evaluation=eta,

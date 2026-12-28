@@ -35,7 +35,7 @@ class TestPayloadShape:
         pages) so the page description can carry the full prompt and
         the question titles stay short."""
         bench = _pulm()
-        payload, _ = build_surveymonkey_payload(bench)
+        payload, _ = build_surveymonkey_payload(bench, question_form="support")
         assert len(payload["pages"]) == 1 + bench.n
         assert payload["pages"][0]["title"] == "Welcome"
         # Item pages titled by progress indicator.
@@ -47,21 +47,23 @@ class TestPayloadShape:
         ``description`` so it renders separately from the question
         title (which becomes the CSV column header)."""
         bench = _pulm()
-        payload, _ = build_surveymonkey_payload(bench)
+        payload, _ = build_surveymonkey_payload(bench, question_form="support")
         for i in range(1, bench.n + 1):
             desc = payload["pages"][i]["description"]
             assert "Premises:" in desc
             assert "Conclusion:" in desc
 
     def test_expertise_is_open_ended_essay(self) -> None:
-        payload, _ = build_surveymonkey_payload(_pulm())
+        payload, _ = build_surveymonkey_payload(_pulm(), question_form="support")
         q = payload["pages"][0]["questions"][0]
         assert q["family"] == "open_ended"
         assert q["subtype"] == "essay"
 
     def test_one_question_per_item_without_rationales(self) -> None:
         bench = _pulm()
-        payload, _ = build_surveymonkey_payload(bench, include_rationales=False)
+        payload, _ = build_surveymonkey_payload(
+            bench, include_rationales=False, question_form="support"
+        )
         # Each item page has exactly one MC.
         for i in range(1, bench.n + 1):
             qs = payload["pages"][i]["questions"]
@@ -71,7 +73,9 @@ class TestPayloadShape:
 
     def test_two_questions_per_item_with_rationales(self) -> None:
         bench = _pulm()
-        payload, _ = build_surveymonkey_payload(bench, include_rationales=True)
+        payload, _ = build_surveymonkey_payload(
+            bench, include_rationales=True, question_form="support"
+        )
         for i in range(1, bench.n + 1):
             qs = payload["pages"][i]["questions"]
             assert len(qs) == 2
@@ -80,7 +84,9 @@ class TestPayloadShape:
         """v0.9.2: with one-page-per-item, randomization is set at the
         survey level via ``page_randomization`` (skips page 1, the
         Welcome page)."""
-        payload, _ = build_surveymonkey_payload(_pulm(), randomize_items=True)
+        payload, _ = build_surveymonkey_payload(
+            _pulm(), randomize_items=True, question_form="support"
+        )
         assert "page_randomization" in payload
         rand = payload["page_randomization"]
         assert rand["type"] == "all"
@@ -89,7 +95,9 @@ class TestPayloadShape:
         assert rand["pages_to_randomize"] == list(range(2, bench.n + 2))
 
     def test_randomize_off_omits_page_randomization(self) -> None:
-        payload, _ = build_surveymonkey_payload(_pulm(), randomize_items=False)
+        payload, _ = build_surveymonkey_payload(
+            _pulm(), randomize_items=False, question_form="support"
+        )
         assert "page_randomization" not in payload
 
     def test_visible_titles_do_NOT_leak_item_tag_machine_markers(self) -> None:  # noqa: N802 -- assertion shape
@@ -97,7 +105,7 @@ class TestPayloadShape:
         respondent-visible titles. (v0.9.2 extends: titles also don't
         carry the full prompt anymore.)"""
         bench = _pulm()
-        payload, _mapping = build_surveymonkey_payload(bench)
+        payload, _mapping = build_surveymonkey_payload(bench, question_form="support")
         for page in payload["pages"]:
             for q in page["questions"]:
                 heading = q["headings"][0]["heading"]
@@ -107,7 +115,9 @@ class TestPayloadShape:
         """v0.9.2: titles are short. ``Item N verdict`` / ``Item N
         rationale (optional)`` — keeps CSV column headers scannable."""
         bench = _pulm()
-        payload, _ = build_surveymonkey_payload(bench, include_rationales=True)
+        payload, _ = build_surveymonkey_payload(
+            bench, include_rationales=True, question_form="support"
+        )
         for i in range(1, bench.n + 1):
             verdict_heading = payload["pages"][i]["questions"][0]["headings"][0]["heading"]
             assert verdict_heading == f"Item {i} verdict"
@@ -116,7 +126,7 @@ class TestPayloadShape:
 
     def test_mapping_aligns_with_benchmark(self) -> None:
         bench = _pulm()
-        _payload, mapping = build_surveymonkey_payload(bench)
+        _payload, mapping = build_surveymonkey_payload(bench, question_form="support")
         assert [row["item_id"] for row in mapping] == [it.id for it in bench.items]
 
 

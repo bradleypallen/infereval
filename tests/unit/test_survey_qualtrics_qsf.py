@@ -29,7 +29,7 @@ def _pulm() -> Benchmark:
 
 class TestQsfStructure:
     def test_has_survey_entry_and_elements(self) -> None:
-        qsf, _mapping = build_qsf(_stop_sign())
+        qsf, _mapping = build_qsf(_stop_sign(), question_form="support")
         assert "SurveyEntry" in qsf
         assert "SurveyElements" in qsf
         # SurveyEntry boilerplate.
@@ -38,15 +38,15 @@ class TestQsfStructure:
 
     def test_default_title_uses_benchmark_id(self) -> None:
         bench = _stop_sign()
-        qsf, _ = build_qsf(bench)
+        qsf, _ = build_qsf(bench, question_form="support")
         assert bench.id in qsf["SurveyEntry"]["SurveyName"]
 
     def test_explicit_title_overrides_default(self) -> None:
-        qsf, _ = build_qsf(_stop_sign(), title="Custom title")
+        qsf, _ = build_qsf(_stop_sign(), title="Custom title", question_form="support")
         assert qsf["SurveyEntry"]["SurveyName"] == "Custom title"
 
     def test_each_mc_question_has_three_choices_force_response(self) -> None:
-        qsf, _ = build_qsf(_pulm())
+        qsf, _ = build_qsf(_pulm(), question_form="support")
         mc_payloads = [
             el["Payload"]
             for el in qsf["SurveyElements"]
@@ -69,13 +69,13 @@ class TestItemCounts:
         """For an n-item benchmark with rationales on: 1 expertise + 2n
         question elements (verdict + rationale per item)."""
         bench = _pulm()
-        qsf, _ = build_qsf(bench, include_rationales=True)
+        qsf, _ = build_qsf(bench, include_rationales=True, question_form="support")
         sqs = [el for el in qsf["SurveyElements"] if el.get("Element") == "SQ"]
         assert len(sqs) == 1 + 2 * bench.n
 
     def test_without_rationales_question_count(self) -> None:
         bench = _pulm()
-        qsf, _ = build_qsf(bench, include_rationales=False)
+        qsf, _ = build_qsf(bench, include_rationales=False, question_form="support")
         sqs = [el for el in qsf["SurveyElements"] if el.get("Element") == "SQ"]
         assert len(sqs) == 1 + bench.n
 
@@ -86,14 +86,14 @@ class TestItemCounts:
 class TestMappingSidecar:
     def test_mapping_has_one_row_per_item(self) -> None:
         bench = _pulm()
-        _qsf, mapping = build_qsf(bench)
+        _qsf, mapping = build_qsf(bench, question_form="support")
         assert len(mapping) == bench.n
         for row, item in zip(mapping, bench.items, strict=True):
             assert row["item_id"] == item.id
 
     def test_safe_ids_pass_through_unhashed(self) -> None:
         """Pulmonology uses simple ids like 'c1' — pass through unchanged."""
-        _qsf, mapping = build_qsf(_pulm())
+        _qsf, mapping = build_qsf(_pulm(), question_form="support")
         for row in mapping:
             assert row["was_hashed"] is False
             assert row["verdict_data_export_tag"] == row["item_id"]
@@ -102,18 +102,18 @@ class TestMappingSidecar:
         """Stop-sign uses ids like 'row-0' (hyphens are not safe per the
         sanitize policy — see docstring on ``sanitize_export_tag``).
         These must be hashed and recorded as such."""
-        _qsf, mapping = build_qsf(_stop_sign())
+        _qsf, mapping = build_qsf(_stop_sign(), question_form="support")
         for row in mapping:
             assert row["was_hashed"] is True
             assert row["verdict_data_export_tag"].startswith("item_")
 
     def test_rationale_tag_suffix(self) -> None:
-        _qsf, mapping = build_qsf(_stop_sign(), include_rationales=True)
+        _qsf, mapping = build_qsf(_stop_sign(), include_rationales=True, question_form="support")
         for row in mapping:
             assert row["rationale_data_export_tag"] == f"{row['verdict_data_export_tag']}_rationale"
 
     def test_no_rationale_tag_when_disabled(self) -> None:
-        _qsf, mapping = build_qsf(_stop_sign(), include_rationales=False)
+        _qsf, mapping = build_qsf(_stop_sign(), include_rationales=False, question_form="support")
         for row in mapping:
             assert row["rationale_data_export_tag"] is None
 
@@ -134,7 +134,9 @@ class TestRandomization:
         """Randomization is over item blocks (verdict + rationale travel
         together), never over individual questions."""
         bench = _pulm()
-        qsf, _ = build_qsf(bench, randomize_items=True, include_rationales=True)
+        qsf, _ = build_qsf(
+            bench, randomize_items=True, include_rationales=True, question_form="support"
+        )
         flow = _flow(qsf)
         randomizer = next(n for n in flow["Flow"] if n.get("Type") == "BlockRandomizer")
         assert randomizer["SubSet"] == bench.n  # all items shown, random order
@@ -153,7 +155,7 @@ class TestRandomization:
         assert [be["QuestionID"] for be in intro["BlockElements"]] == ["QID1"]
 
     def test_randomize_off_single_block_flow(self) -> None:
-        qsf, _ = build_qsf(_stop_sign(), randomize_items=False)
+        qsf, _ = build_qsf(_stop_sign(), randomize_items=False, question_form="support")
         flow = _flow(qsf)
         assert [n["Type"] for n in flow["Flow"]] == ["Block"]
         assert flow["Properties"]["Count"] == 2  # Root + one block node
@@ -229,11 +231,11 @@ class TestInstructionsHeaderMode:
     def test_mapping_records_header_mode(self) -> None:
         _qsf, mapping = self._build()
         assert all(row["header_mode"] == "instructions" for row in mapping)
-        _qsf2, mapping2 = build_qsf(_pulm())
+        _qsf2, mapping2 = build_qsf(_pulm(), question_form="support")
         assert all(row["header_mode"] == "per-question" for row in mapping2)
 
     def test_default_mode_has_no_descriptive_text_element(self) -> None:
-        qsf, _ = build_qsf(_pulm())
+        qsf, _ = build_qsf(_pulm(), question_form="support")
         assert not any(
             el.get("Element") == "SQ" and el["Payload"]["QuestionType"] == "DB"
             for el in qsf["SurveyElements"]
@@ -302,7 +304,7 @@ class TestCanonicalImportStructure:
     project wasn't created")."""
 
     def test_required_element_census(self) -> None:
-        qsf, _ = build_qsf(_pulm())
+        qsf, _ = build_qsf(_pulm(), question_form="support")
         census: dict[str, int] = {}
         for el in qsf["SurveyElements"]:
             census[el["Element"]] = census.get(el["Element"], 0) + 1
@@ -312,7 +314,7 @@ class TestCanonicalImportStructure:
     def test_id_grammar(self) -> None:
         import re
 
-        qsf, _ = build_qsf(_pulm())
+        qsf, _ = build_qsf(_pulm(), question_form="support")
         entry = qsf["SurveyEntry"]
         assert re.fullmatch(r"SV_[a-zA-Z0-9]{15}", entry["SurveyID"])
         assert re.fullmatch(r"UR_[a-zA-Z0-9]{15}", entry["SurveyOwnerID"])
@@ -321,7 +323,7 @@ class TestCanonicalImportStructure:
             assert re.fullmatch(r"BL_[a-zA-Z0-9]{15}", block["ID"])
 
     def test_flow_references_existing_blocks(self) -> None:
-        qsf, _ = build_qsf(_pulm(), randomize_items=True)
+        qsf, _ = build_qsf(_pulm(), randomize_items=True, question_form="support")
         block_ids = {b["ID"] for b in _blocks(qsf)}
 
         def refs(nodes: list[dict]) -> set[str]:
@@ -336,25 +338,25 @@ class TestCanonicalImportStructure:
 
     def test_question_count_element_matches_sq_census(self) -> None:
         bench = _pulm()
-        qsf, _ = build_qsf(bench, include_rationales=True)
+        qsf, _ = build_qsf(bench, include_rationales=True, question_form="support")
         qc = next(el for el in qsf["SurveyElements"] if el["Element"] == "QC")
         assert qc["SecondaryAttribute"] == str(1 + 2 * bench.n)
 
     def test_trash_block_present(self) -> None:
-        qsf, _ = build_qsf(_stop_sign())
+        qsf, _ = build_qsf(_stop_sign(), question_form="support")
         assert any(b["Type"] == "Trash" for b in _blocks(qsf))
 
     def test_deterministic_output(self) -> None:
         """Same benchmark → byte-identical artifact (golden-test property)."""
         import json
 
-        a, _ = build_qsf(_pulm())
-        b, _ = build_qsf(_pulm())
+        a, _ = build_qsf(_pulm(), question_form="support")
+        b, _ = build_qsf(_pulm(), question_form="support")
         assert json.dumps(a) == json.dumps(b)
 
     def test_distinct_benchmarks_get_distinct_survey_ids(self) -> None:
-        a, _ = build_qsf(_pulm())
-        b, _ = build_qsf(_stop_sign())
+        a, _ = build_qsf(_pulm(), question_form="support")
+        b, _ = build_qsf(_stop_sign(), question_form="support")
         assert a["SurveyEntry"]["SurveyID"] != b["SurveyEntry"]["SurveyID"]
 
 
@@ -362,7 +364,7 @@ class TestCanonicalImportStructure:
 
 
 def test_first_sq_element_is_expertise_text_entry() -> None:
-    qsf, _ = build_qsf(_stop_sign())
+    qsf, _ = build_qsf(_stop_sign(), question_form="support")
     sqs = [el for el in qsf["SurveyElements"] if el.get("Element") == "SQ"]
     assert sqs[0]["Payload"]["QuestionType"] == "TE"
     assert sqs[0]["Payload"]["DataExportTag"] == "expertise"
@@ -371,7 +373,9 @@ def test_first_sq_element_is_expertise_text_entry() -> None:
 
 
 def test_custom_expertise_prompt() -> None:
-    qsf, _ = build_qsf(_stop_sign(), expertise_prompt="What's your specialty?")
+    qsf, _ = build_qsf(
+        _stop_sign(), expertise_prompt="What's your specialty?", question_form="support"
+    )
     sqs = [el for el in qsf["SurveyElements"] if el.get("Element") == "SQ"]
     assert sqs[0]["Payload"]["QuestionText"] == "What's your specialty?"
 
@@ -398,7 +402,7 @@ def test_unsafe_item_id_gets_hashed_in_mapping() -> None:
             )
         ],
     )
-    _qsf, mapping = build_qsf(bench)
+    _qsf, mapping = build_qsf(bench, question_form="support")
     expected_tag, expected_hashed = sanitize_export_tag("item/with slash")
     assert mapping[0]["was_hashed"] is True
     assert expected_hashed is True
@@ -417,7 +421,9 @@ class TestQuestionTextHtml:
         assert _html_text("Can't tell, \"quoted\"") == "Can't tell, \"quoted\""
 
     def test_no_raw_newlines_in_any_question(self) -> None:
-        qsf, _ = build_qsf(Benchmark.load(PULM_PATH), header_mode="instructions")
+        qsf, _ = build_qsf(
+            Benchmark.load(PULM_PATH), header_mode="instructions", question_form="support"
+        )
         texts = [el["Payload"]["QuestionText"] for el in qsf["SurveyElements"]
                  if el["Element"] == "SQ"]
         assert texts and all("\n" not in t for t in texts)

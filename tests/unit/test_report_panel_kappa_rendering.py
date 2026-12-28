@@ -65,7 +65,7 @@ def _make_panelled_bench_and_eta(
         it["analyst_verdicts"] = [*primary_pair, *reviewer_pair]
     bench = Benchmark.model_validate(data)
     provider = ScriptedProvider(responses=["GOOD"] * 16)
-    eta = evaluate(bench, provider, config=EndorsementConfig(n_samples=1))
+    eta = evaluate(bench, provider, config=EndorsementConfig(n_samples=1, question_form="support"))
     return bench, eta
 
 
@@ -80,7 +80,7 @@ def _make_unpanelled_bench_and_eta() -> tuple[Benchmark, object]:
         it["analyst_verdicts"].append(it["analyst_verdicts"][0])
     bench = Benchmark.model_validate(data)
     provider = ScriptedProvider(responses=["GOOD"] * 8)
-    eta = evaluate(bench, provider, config=EndorsementConfig(n_samples=1))
+    eta = evaluate(bench, provider, config=EndorsementConfig(n_samples=1, question_form="support"))
     return bench, eta
 
 

@@ -211,7 +211,7 @@ def _bench_eta_with_extra_analyst() -> tuple[Benchmark, object]:
         it["analyst_verdicts"].append(it["analyst_verdicts"][0])
     bench = Benchmark.model_validate(data)
     provider = ScriptedProvider(responses=["GOOD"] * 12)
-    eta = evaluate(bench, provider, config=EndorsementConfig(n_samples=1))
+    eta = evaluate(bench, provider, config=EndorsementConfig(n_samples=1, question_form="support"))
     return bench, eta
 
 

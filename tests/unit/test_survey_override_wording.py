@@ -50,7 +50,7 @@ def test_override_survey_wording_reaches_the_resolved_prompt() -> None:
 def test_support_survey_uses_override_header_and_stem(caplog: pytest.LogCaptureFixture) -> None:
     b = _bench(survey_header=HEADER, survey_stem=STEM)
     with caplog.at_level(logging.WARNING, logger="infereval.survey.render"):
-        q = render_survey_question(b, b.items[0])
+        q = render_survey_question(b, b.items[0], question_form="support")
     assert q.header == HEADER and q.stem == STEM and q.frame_id == "custom-v1"
     assert "diagnostic" not in q.full_text()
     assert q.body_with_stem().endswith(STEM)
@@ -62,7 +62,7 @@ def test_override_without_survey_wording_still_falls_back_with_a_pointer(
 ) -> None:
     b = _bench()
     with caplog.at_level(logging.WARNING, logger="infereval.survey.render"):
-        q = render_survey_question(b, b.items[0])
+        q = render_survey_question(b, b.items[0], question_form="support")
     assert q.header == DEFAULT_QUESTION_HEADER and q.frame_id == "default-v1"
     msgs = [r.getMessage() for r in caplog.records if "survey.frame.fallback" in r.getMessage()]
     assert msgs and "Declare survey_header" in msgs[0]
@@ -84,7 +84,9 @@ def test_qualtrics_export_carries_override_wording(tmp_path: Path) -> None:
     bench_path = tmp_path / "b.json"
     bench_path.write_text(_bench(survey_header=HEADER, survey_stem=STEM).model_dump_json())
     out = tmp_path / "survey.qsf"
-    result = CliRunner().invoke(cli, ["survey", "export", str(bench_path), "-o", str(out)])
+    result = CliRunner().invoke(
+        cli, ["survey", "export", str(bench_path), "-o", str(out), "--question-form", "support"]
+    )
     assert result.exit_code == 0, result.output
     text = out.read_text()
     assert "reasonable basis for drawing the proposed conclusion" in text

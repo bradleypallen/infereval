@@ -50,9 +50,10 @@ class TestListedBody:
     def test_one_sentence_per_line_in_model_order(self) -> None:
         bench = _bench()
         item = next(i for i in bench.items if len(i.premises) > 1)
-        body = render_survey_question(bench, item).body
+        body = render_survey_question(bench, item, question_form="support").body
         joined = render_survey_question(
-            _bench("{premise_context}"), item
+            _bench("{premise_context}"), item,
+            question_form="support",
         ).body  # the model's premise context, joined by the builder
         lines = body.split("\n")
         assert lines[0] == "**Premises:**"
@@ -78,10 +79,12 @@ class TestBold:
         )
         assert strip_bold("**What you will do**\nRead.") == "What you will do\nRead."
         bench = _bench(header="**Instructions**\n\nJudge each case.\n\nDoes it follow?")
-        qsf, mapping = build_qsf(bench, header_mode="instructions", include_rationales=False)
+        qsf, mapping = build_qsf(
+            bench, header_mode="instructions", include_rationales=False, question_form="support"
+        )
         texts = [el["Payload"]["QuestionText"] for el in qsf["SurveyElements"]
                  if el["Element"] == "SQ"]
         assert any(t.startswith("<strong>Instructions</strong>") for t in texts)
         assert all("**" not in t for t in texts)
-        gas, _ = build_gas_script(bench)
+        gas, _ = build_gas_script(bench, question_form="support")
         assert "**Premises:**" not in gas and "Premises:" in gas

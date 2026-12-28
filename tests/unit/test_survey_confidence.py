@@ -76,7 +76,9 @@ def _write_csv(path: Path, header: list[str], rows: list[list[str]]) -> Path:
 
 def _responses_csv(tmp_path: Path, bench: Benchmark, ratings: list[list[str]]) -> Path:
     """One Qualtrics row per entry of ``ratings`` (one confidence label per item)."""
-    _, mapping = build_qsf(bench, header_mode="instructions", include_rationales=False)
+    _, mapping = build_qsf(
+        bench, header_mode="instructions", include_rationales=False, question_form="support"
+    )
     header = ["ResponseId", "Finished", "expertise"]
     for row in mapping:
         header += [row["verdict_data_export_tag"], row["confidence_data_export_tag"]]
@@ -133,13 +135,18 @@ class TestDeclaration:
 class TestExport:
     def test_rendered_question_carries_scale(self) -> None:
         bench = _bench()
-        assert render_survey_question(bench, bench.items[0]).confidence == ConfidenceScale(
-            PROMPT, tuple(LABELS)
+        assert render_survey_question(
+            bench, bench.items[0], question_form="support"
+        ).confidence == ConfidenceScale(PROMPT, tuple(LABELS))
+        assert (
+            render_survey_question(
+                _bench(False), bench.items[0], question_form="support"
+            ).confidence
+            is None
         )
-        assert render_survey_question(_bench(False), bench.items[0]).confidence is None
 
     def test_confidence_follows_each_verdict_on_its_page(self) -> None:
-        qsf, mapping = build_qsf(_bench(), header_mode="instructions")
+        qsf, mapping = build_qsf(_bench(), header_mode="instructions", question_form="support")
         qs = _questions(qsf)
         for row in mapping:
             tag = row["verdict_data_export_tag"]
@@ -156,13 +163,15 @@ class TestExport:
             assert ids[v + 2] == qs[f"{tag}_rationale"]["QuestionID"]
 
     def test_no_confidence_without_declaration(self) -> None:
-        qsf, mapping = build_qsf(_bench(False), header_mode="instructions")
+        qsf, mapping = build_qsf(_bench(False), header_mode="instructions", question_form="support")
         assert all(row["confidence_data_export_tag"] is None for row in mapping)
         assert not any(t.endswith("_confidence") for t in _questions(qsf))
 
     def test_practice_items_ask_confidence_on_same_page(self) -> None:
         practice = PracticeSpec(items=(PracticeItem("kettle", ("Sam boils a kettle",), "Hot"),))
-        qsf, _ = build_qsf(_bench(), header_mode="instructions", practice=practice)
+        qsf, _ = build_qsf(
+            _bench(), header_mode="instructions", practice=practice, question_form="support"
+        )
         qs = _questions(qsf)
         elements = _block_elements(qsf, qs["practice_kettle"]["QuestionID"])
         ids = [be.get("QuestionID") for be in elements]
@@ -175,7 +184,7 @@ class TestExport:
     )
     def test_other_platforms_refuse(self, build: Any) -> None:
         with pytest.raises(ValueError, match="only by the Qualtrics export"):
-            build(_bench())
+            build(_bench(), question_form="support")
 
 
 class TestImport:
@@ -185,7 +194,9 @@ class TestImport:
         ratings = [[LABELS[i % 4] for i in range(n)], [LABELS[3]] * n]
         path = _responses_csv(tmp_path, bench, ratings)
         scale = resolve_verification_prompt(bench.verification_prompt).survey_confidence
-        respondents = parse_qualtrics_csv(path, choices=tuple(VERDICTS), confidence=scale)
+        respondents = parse_qualtrics_csv(
+            path, choices=tuple(VERDICTS), confidence=scale, question_form="support"
+        )
         assert [len(r.confidences) for r in respondents] == [n, n]
         assert not any(t.endswith("_confidence") for r in respondents for t in r.verdicts)
 
@@ -201,6 +212,7 @@ class TestImport:
             parse_qualtrics_csv(
                 path, choices=tuple(VERDICTS),
                 confidence=ConfidenceScale(PROMPT, tuple(LABELS)),
+                question_form="support",
             )
 
     def test_blank_rating_is_none(self, tmp_path: Path) -> None:
@@ -208,7 +220,8 @@ class TestImport:
         n = len(bench.items)
         path = _responses_csv(tmp_path, bench, [[""] + [LABELS[1]] * (n - 1)])
         respondents = parse_qualtrics_csv(
-            path, choices=tuple(VERDICTS), confidence=ConfidenceScale(PROMPT, tuple(LABELS))
+            path, choices=tuple(VERDICTS), confidence=ConfidenceScale(PROMPT, tuple(LABELS)),
+            question_form="support",
         )
         merged = merge_respondents(bench, respondents)
         assert merged.items[0].analyst_confidences[-1] is None
@@ -223,6 +236,7 @@ class TestImport:
         result = CliRunner().invoke(cli, [
             "survey", "import", str(bench_path), "-r", str(path), "-o", str(out),
             "--platform", "qualtrics",
+            "--question-form", "support",
         ])
         assert result.exit_code == 0, result.output
         merged = Benchmark.load(out)
@@ -235,6 +249,7 @@ class TestExportCli:
         bench_path.write_text(_bench().model_dump_json())
         result = CliRunner().invoke(cli, [
             "survey", "export", str(bench_path), "-o", str(out), "--header-mode", "instructions",
+            "--question-form", "support",
         ])
         assert result.exit_code == 0, result.output
         assert "Confidence: asked after every verdict (4 labels" in result.output
@@ -246,6 +261,7 @@ class TestExportCli:
         bench_path.write_text(_bench().model_dump_json())
         result = CliRunner().invoke(cli, [
             "survey", "export", str(bench_path), "-o", str(out), "--platform", "google_forms",
+            "--question-form", "support",
         ])
         assert result.exit_code == 2
         assert "qualtrics only" in result.output
