@@ -96,6 +96,16 @@ class EndorsementConfig(BaseModel):
     n_samples: int = 5
     tie_break: TieBreak = "abstain"
     verification_prompt_id: str = "default-v1"
+    """The id of the verification prompt the support question was asked
+    under (meaningful only when ``question_form="support"``). On a support
+    run :func:`evaluate` stamps the resolved prompt's id here, whatever the
+    input config held. On a coherence run no verification prompt is sent,
+    so :func:`evaluate` records the field's default and never the id of a
+    prompt the benchmark binds or the caller passes; that prompt is
+    reported once as not applied (see :func:`evaluate`). Evaluations
+    written up to v0.17.12 carry the bound prompt's id here under coherence
+    too; the retest compatibility check sets the field aside for coherence
+    runs, so runs from before and after compose."""
     context_builder_premise_id: str = "conjunction-and-v1"
     context_builder_conclusion_id: str = "disjunction-or-v1"
     question_form: Literal["support", "coherence"] = "support"
@@ -407,7 +417,14 @@ def evaluate(
     verification_prompt
         If supplied, overrides the framework default. If the benchmark
         has ``verification_prompt`` set, it takes precedence over the
-        framework default but not over this argument.
+        framework default but not over this argument. It is the prompt of
+        the ``support`` question form only. Under
+        ``config.question_form="coherence"`` neither this argument nor the
+        benchmark's binding is sent: the run logs one
+        ``verification_prompt.not_applied`` warning, records one event of
+        that name in the run log (the prompt's id, where it was bound, and
+        the template and coherence frame used instead), and does not write
+        the prompt's id into the evaluation's ``endorsement_config``.
     strip_tex
         Whether to strip ``$...$`` TeX-math delimiters from bearer
         expressions at prompt-construction time (default ``True``).
@@ -477,6 +494,17 @@ def evaluate(
         )
     cfg = cfg.model_copy(update={"coherence_frame_id": resolved_frame.id})
 
+    # The verification prompt belongs to the support question. A coherence
+    # run sends the template and frame resolved above instead, so a prompt
+    # the caller passed ("argument") or the benchmark binds ("benchmark") is
+    # not applied. That is reported once per run, below.
+    unapplied_binding: str | None = None
+    if cfg.question_form == "coherence":
+        if verification_prompt is not None:
+            unapplied_binding = "argument"
+        elif benchmark.verification_prompt is not None:
+            unapplied_binding = "benchmark"
+
     bench_hash = canonical_benchmark_hash(benchmark)
 
     with configure_run_logging(
@@ -490,8 +518,17 @@ def evaluate(
         # ("default-v1") alongside a correctly resolved top-level
         # verification_prompt_id, so the event contradicted itself
         # whenever an explicit prompt was passed.
+        # Support only: a coherence run sends no verification prompt, so it
+        # records the field's default, and neither the event nor the η names
+        # a prompt that was not used.
         cfg_with_prompt_id = cfg.model_copy(
-            update={"verification_prompt_id": prompt.id}
+            update={
+                "verification_prompt_id": (
+                    prompt.id
+                    if cfg.question_form == "support"
+                    else EndorsementConfig.model_fields["verification_prompt_id"].default
+                )
+            }
         )
         log_event(
             log,
@@ -503,13 +540,40 @@ def evaluate(
             model_id=provider.model_id,
             params=par.model_dump(mode="json"),
             endorsement_config=cfg_with_prompt_id.model_dump(mode="json"),
-            verification_prompt_id=prompt.id,
+            verification_prompt_id=cfg_with_prompt_id.verification_prompt_id,
             template_id=resolved_template.id,
             coherence_frame_id=resolved_frame.id,
             strip_tex=strip_tex,
             paraphrase_variant=variant,
             framework_version=__version__,
         )
+        if unapplied_binding is not None:
+            # Once per run, inside the run's logging context so that with
+            # concurrent runs both records reach this run's log and no
+            # other: an event for post-run analysis, and a warning in words.
+            log_event(
+                log,
+                "verification_prompt.not_applied",
+                unapplied_verification_prompt_id=prompt.id,
+                binding=unapplied_binding,
+                question_form=cfg.question_form,
+                template_id=resolved_template.id,
+                coherence_frame_id=resolved_frame.id,
+                recorded_verification_prompt_id=cfg_with_prompt_id.verification_prompt_id,
+            )
+            log.warning(
+                "verification_prompt.not_applied benchmark=%s verification_prompt=%s "
+                "binding=%s question_form=coherence: a verification prompt applies "
+                "only to the support question form and was not sent. Items are asked "
+                "under template %s and coherence frame %s, and this prompt's id is "
+                "not written to the evaluation. Use question_form='support' to "
+                "apply it.",
+                benchmark.id,
+                prompt.id,
+                unapplied_binding,
+                resolved_template.id,
+                resolved_frame.id,
+            )
 
         items: list[EvaluationItem] = []
         for bench_item in benchmark.items:

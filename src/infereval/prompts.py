@@ -82,7 +82,8 @@ class VerificationPrompt:
     ----------
     id
         Stable identifier recorded in evaluation JSON
-        (``endorsement_config.verification_prompt_id``).
+        (``endorsement_config.verification_prompt_id``) by a support run,
+        the only kind that sends this prompt.
     system
         System message sent to the provider. May be empty.
     user_template

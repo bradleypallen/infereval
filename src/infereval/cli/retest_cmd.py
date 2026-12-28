@@ -189,7 +189,15 @@ _AUTO_RUN_ID_PREFIX = "retest-auto-"
     "derivation. Otherwise the default defers to evaluate()'s normal "
     "frame resolution.",
 )
-@click.option("--strip-tex/--no-strip-tex", default=True, show_default=True)
+@click.option(
+    "--strip-tex/--no-strip-tex",
+    default=True,
+    show_default=True,
+    help=(
+        "Strip $...$ TeX-math delimiters from bearer expressions at prompt "
+        "time (auto mode only)."
+    ),
+)
 @click.option(
     "--http-referer",
     type=str,
@@ -269,13 +277,15 @@ _AUTO_RUN_ID_PREFIX = "retest-auto-"
         "v0.14.0+ staged-composition composer. Path to an existing "
         "MultiIntervalRetestResult JSON. When supplied, auto mode loads the "
         "existing artifact, resolves the baseline eta from the sibling "
-        "`eta-0.json` (override via `--baseline-from`), runs ONE fresh "
-        "capture, computes retest against the baseline, appends the "
+        "`eta-0.json` (the file of that name in the artifact's directory), "
+        "runs ONE fresh capture, computes retest against the baseline, "
+        "appends the "
         "resulting IntervalPair to the existing pairs tuple, and writes "
         "the updated MultiIntervalRetestResult back to the same path "
         "(override via `-o`). The loaded artifact's identity_criterion "
-        "is preserved across the append. Mutually exclusive with multi "
-        "`--interval-s`."
+        "is preserved across the append. Mutually exclusive with "
+        "`--baseline-from`, so the baseline location cannot be overridden, "
+        "and with multi `--interval-s`."
     ),
 )
 def retest_cmd(  # noqa: PLR0913 -- cumulative CLI option set
@@ -657,6 +667,15 @@ def _run_auto_captures(
     else:
         ctx = tempfile.TemporaryDirectory()  # type: ignore[assignment]
 
+    # Every capture writes a run log (kept only with --save-etas), which
+    # takes evaluate()'s warning about a verification prompt that a
+    # coherence run does not send. Say it on the terminal once.
+    from infereval.cli.evaluate_cmd import echo_unapplied_verification_prompt
+
+    echo_unapplied_verification_prompt(
+        benchmark, question_form, run_logs_kept=save_etas_dir is not None
+    )
+
     captures: list[Evaluation] = []
     with ctx as etas_dir_str:
         etas_dir = Path(etas_dir_str)
@@ -901,6 +920,14 @@ def _run_one_fresh_capture(
     else:
         ctx = tempfile.TemporaryDirectory()  # type: ignore[assignment]
 
+    # As in _run_auto_captures: the capture's run log takes evaluate()'s
+    # warning, so say it on the terminal.
+    from infereval.cli.evaluate_cmd import echo_unapplied_verification_prompt
+
+    echo_unapplied_verification_prompt(
+        benchmark, question_form, run_logs_kept=save_etas_dir is not None
+    )
+
     with ctx as etas_dir_str:
         etas_dir = Path(etas_dir_str)
         # Strip extension to derive the log filename — eta-1.json
@@ -1116,8 +1143,10 @@ def _run_auto_append_to(
 
     - Default: sibling ``eta-0.json`` in the directory containing
       ``multi_path``.
-    - Override: ``baseline_override`` (passed via ``--baseline-from``
-      alongside ``--append-to`` when the baseline lives elsewhere).
+    - Override: ``baseline_override``, when it is not ``None``. The
+      command never passes one: it rejects ``--baseline-from`` together
+      with ``--append-to`` before it gets here, so from the command line
+      the baseline is always the sibling file.
 
     Runs ONE fresh capture, computes retest against the baseline,
     constructs an :class:`IntervalPair` with the elapsed-wall-clock
@@ -1172,9 +1201,9 @@ def _run_auto_append_to(
     if not baseline_path.is_file():
         click.echo(
             f"ERROR: baseline eta not found at {baseline_path}. "
-            f"Pass --baseline-from <path> to point at it explicitly "
-            f"if the multi.json was moved post-hoc, or recreate the "
-            f"`eta-0.json` sibling next to the multi.json.",
+            f"--append-to reads the baseline from the `eta-0.json` beside "
+            f"the multi.json (--baseline-from cannot be combined with it): "
+            f"put the baseline eta back there under that name.",
             err=True,
         )
         sys.exit(2)
@@ -1197,8 +1226,9 @@ def _run_auto_append_to(
             f"ERROR: baseline-id mismatch — the existing multi-result's "
             f"baseline_run_id={existing.baseline_run_id!r} does not "
             f"match the loaded baseline eta's id={baseline.id!r}. "
-            f"Pass --baseline-from <path> to point at the correct "
-            f"baseline eta file.",
+            f"--append-to reads the baseline from the `eta-0.json` beside "
+            f"the multi.json: put the baseline eta of that multi-result "
+            f"there.",
             err=True,
         )
         sys.exit(2)

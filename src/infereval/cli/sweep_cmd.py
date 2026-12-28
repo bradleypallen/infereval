@@ -24,7 +24,7 @@ from infereval.providers import (
     get_provider,
 )
 from infereval.sweep import SweepError, coerce_values, run_sweep
-from infereval.templates import coherence_frame_for_id
+from infereval.templates import CoherenceFrame, coherence_frame_for_id
 
 log = logging.getLogger(__name__)
 
@@ -83,7 +83,9 @@ def _format_kappa(value: float | None) -> str:
               "sweep (built-ins: thin-v1, defeasible-coherence-explicit-v1, "
               "defeasible-coherence-underdet-v1). Unknown ids fail before any "
               "provider call. Default: evaluate()'s normal frame resolution.")
-@click.option("--strip-tex/--no-strip-tex", default=True, show_default=True)
+@click.option("--strip-tex/--no-strip-tex", default=True, show_default=True,
+              help="Strip $...$ TeX-math delimiters from bearer expressions at "
+              "prompt time, held fixed across the sweep.")
 @click.option("--run-id-prefix", type=str, default=None,
               help="Per-run id prefix; the swept parameter value is appended.")
 @click.option("--http-referer", type=str, default=None,
@@ -110,11 +112,13 @@ def sweep_cmd(
 ) -> None:
     """Run the sweep and write per-value artifacts + an aggregate summary."""
     log.info(
-        "sweep.cli.start benchmark=%s vary=%s out_dir=%s coherence_frame=%s",
+        "sweep.cli.start benchmark=%s vary=%s out_dir=%s coherence_frame=%s "
+        "strip_tex=%s",
         benchmark_path,
         parameter,
         out_dir,
         coherence_frame_id,
+        strip_tex,
     )
 
     try:
@@ -130,10 +134,13 @@ def sweep_cmd(
         sys.exit(2)
 
     # Fail fast on an unknown frame id — before any provider client is
-    # constructed or any sweep value is run.
+    # constructed or any sweep value is run. The frame object is passed to
+    # every per-value evaluation, so an explicit --coherence-frame takes
+    # precedence over the benchmark's binding, the thin frame included.
+    coherence_frame: CoherenceFrame | None = None
     if coherence_frame_id is not None:
         try:
-            coherence_frame_for_id(coherence_frame_id)
+            coherence_frame = coherence_frame_for_id(coherence_frame_id)
         except ValueError as exc:
             click.echo(f"ERROR: {exc}", err=True)
             sys.exit(2)
@@ -155,17 +162,17 @@ def sweep_cmd(
         tie_break=cast(TieBreak, tie_break),
         question_form=cast(QuestionForm, question_form),
     )
-    if coherence_frame_id is not None:
-        # A non-default coherence_frame_id on an input config is an explicit
-        # binding: evaluate() looks it up in the catalog and stamps the
-        # resolved id into each per-value η it records.
-        base_config = base_config.model_copy(
-            update={"coherence_frame_id": coherence_frame_id}
-        )
     base_params = ProviderParams(
         temperature=temperature,
         max_tokens=max_tokens,
     )
+
+    # Each per-value evaluation writes a run log, which takes evaluate()'s
+    # warning about a verification prompt that a coherence run does not
+    # send. Say it on the terminal once.
+    from infereval.cli.evaluate_cmd import echo_unapplied_verification_prompt
+
+    echo_unapplied_verification_prompt(benchmark, question_form)
 
     try:
         result = run_sweep(
@@ -177,6 +184,8 @@ def sweep_cmd(
             config=base_config,
             params=base_params,
             run_id_prefix=run_id_prefix,
+            strip_tex=strip_tex,
+            coherence_frame=coherence_frame,
         )
     except (SweepError, ProviderError) as exc:
         click.echo(f"ERROR: sweep aborted: {exc}", err=True)
