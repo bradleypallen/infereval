@@ -65,7 +65,7 @@ def _eval(
         benchmark_id="bench",
         benchmark_hash=benchmark_hash,
         model=ModelInfo(provider="mock", model_id="t1", params=ProviderParams()),
-        endorsement_config=config or EndorsementConfig(),
+        endorsement_config=config or EndorsementConfig(question_form="support"),
         paraphrase_variant=paraphrase_variant,
         items=items,
     )

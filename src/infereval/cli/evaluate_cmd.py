@@ -33,7 +33,12 @@ from infereval.providers import (
     ProviderError,
     get_provider,
 )
-from infereval.templates import CoherenceFrame, coherence_frame_for_id
+from infereval.templates import (
+    CoherenceFrame,
+    coherence_frame_for_id,
+    resolve_coherence_frame,
+    resolve_template,
+)
 
 log = logging.getLogger(__name__)
 
@@ -61,8 +66,12 @@ def _variant_path(path: Path, variant: int) -> Path:
     return path.with_name(f"{path.stem}-v{variant}{path.suffix}")
 
 
-def _print_dry_run(benchmark: Benchmark) -> None:
-    """Build and print the per-item prompts without calling any provider."""
+def _print_dry_run(benchmark: Benchmark, *, strip_tex: bool = True) -> None:
+    """Build and print the per-item prompts without calling any provider.
+
+    ``strip_tex`` is the command's ``--strip-tex/--no-strip-tex`` setting, so
+    the printed prompts keep or drop ``$...$`` delimiters as a run would.
+    """
     from infereval.endorsement import _expressions_for
 
     prompt = resolve_verification_prompt(benchmark.verification_prompt)
@@ -80,14 +89,114 @@ def _print_dry_run(benchmark: Benchmark) -> None:
 
     for item in benchmark.items:
         implication = item.to_implication()
-        prem_exprs = _expressions_for(implication.premises, bearers, strip_tex=True)
-        conc_exprs = _expressions_for(implication.conclusions, bearers, strip_tex=True)
+        prem_exprs = _expressions_for(implication.premises, bearers, strip_tex=strip_tex)
+        conc_exprs = _expressions_for(implication.conclusions, bearers, strip_tex=strip_tex)
         premise_ctx = premise_builder(prem_exprs)
         conclusion_ctx = conclusion_builder(conc_exprs)
         user_text = prompt.build_user(premise_ctx, conclusion_ctx)
         click.echo(f"## Item {item.id}")
         click.echo(user_text)
         click.echo("")
+
+
+def _print_coherence_dry_run(
+    benchmark: Benchmark, *, coherence_frame: CoherenceFrame | None, strip_tex: bool = True
+) -> None:
+    """Print the prompts a ``--question-form coherence`` run would send.
+
+    Resolves the template and the coherence frame as
+    :func:`infereval.evaluation.evaluate` does for a run started from this
+    command (``coherence_frame`` is the resolved ``--coherence-frame``, or
+    ``None`` for a programmatic registration, then the benchmark's
+    ``coherence_frame_id``, then ``thin-v1``) and composes each item with
+    the endorser's own prompt builder, so the text printed is the text sent.
+    Like the support dry run, it renders the canonical bearer expressions,
+    with ``$...$`` delimiters kept or dropped as ``strip_tex`` says.
+    """
+    from infereval.endorsement import _build_prompt, _expressions_for
+
+    template = resolve_template(benchmark.id, template_id=benchmark.template_id)
+    frame = (
+        coherence_frame
+        if coherence_frame is not None
+        else resolve_coherence_frame(benchmark.id, frame_id=benchmark.coherence_frame_id)
+    )
+    # Not sent under coherence: resolved for the note below, and because the
+    # prompt builder takes one.
+    support_prompt = resolve_verification_prompt(benchmark.verification_prompt)
+    premise_builder, conclusion_builder = resolve_context_builders(
+        benchmark.context_builders
+    )
+    bearers = benchmark.runtime_bearers()
+
+    log.info(
+        "evaluate.cli.dry_run benchmark=%s question_form=coherence template=%s "
+        "coherence_frame=%s verification_prompt_not_applied=%s",
+        benchmark.id, template.id, frame.id,
+        support_prompt.id if benchmark.verification_prompt is not None else None,
+    )
+    click.echo(f"# Dry run for benchmark {benchmark.id!r}")
+    click.echo("# question_form=coherence")
+    click.echo(f"# template_id={template.id}")
+    click.echo(f"# coherence_frame_id={frame.id}")
+    if benchmark.verification_prompt is not None:
+        click.echo(
+            f"# NOTE: the benchmark binds verification prompt {support_prompt.id!r}, "
+            "which applies only to --question-form support; it is not sent."
+        )
+    click.echo("")
+    click.echo("## System prompt")
+    click.echo(frame.system)
+    click.echo("")
+
+    for item in benchmark.items:
+        implication = item.to_implication()
+        prem_exprs = _expressions_for(implication.premises, bearers, strip_tex=strip_tex)
+        conc_exprs = _expressions_for(implication.conclusions, bearers, strip_tex=strip_tex)
+        _, user_text, _, _ = _build_prompt(
+            implication=implication,
+            question_form="coherence",
+            verification_prompt=support_prompt,
+            template=template,
+            coherence_frame=frame,
+            premise_ctx=premise_builder(prem_exprs),
+            conclusion_ctx=conclusion_builder(conc_exprs),
+            conclusion_exprs=conc_exprs,
+        )
+        click.echo(f"## Item {item.id}")
+        click.echo(user_text)
+        click.echo("")
+
+
+def echo_unapplied_verification_prompt(
+    benchmark: Benchmark, question_form: str, *, run_logs_kept: bool = True
+) -> None:
+    """Say on stderr that a coherence run does not send the benchmark's verification prompt.
+
+    :func:`infereval.evaluation.evaluate` logs this as a warning in every
+    such run. While a run log is attached, that record goes to the log file
+    and nothing reaches the terminal, so a command that attaches one calls
+    this once before its runs start. Prints nothing under ``support``, or
+    for a benchmark that binds no verification prompt. ``run_logs_kept`` is
+    ``False`` when the command writes its run logs to a temporary directory
+    (``retest --auto`` without ``--save-etas``); the notice then says how to
+    keep them, since nothing else the command leaves records this.
+    """
+    if question_form != "coherence" or benchmark.verification_prompt is None:
+        return
+    click.echo(
+        "WARNING: the benchmark binds verification prompt "
+        f"{resolve_verification_prompt(benchmark.verification_prompt).id!r}, which "
+        "applies only to --question-form support. Under coherence it is not sent "
+        "and its id is not written to the evaluation "
+        + (
+            "(logged as verification_prompt.not_applied)."
+            if run_logs_kept
+            else "(the run logs record this as verification_prompt.not_applied; "
+            "pass --save-etas to keep them)."
+        ),
+        err=True,
+    )
 
 
 @click.command("evaluate", help="Run a model against a benchmark and write the evaluation JSON.")
@@ -167,7 +276,9 @@ def _print_dry_run(benchmark: Benchmark) -> None:
     "--dry-run",
     is_flag=True,
     default=False,
-    help="Build and print prompts; do not call any provider.",
+    help="Build and print the prompts of the selected --question-form (under "
+    "coherence: the resolved template and coherence frame); do not call any "
+    "provider.",
 )
 @click.option(
     "--replay-from",
@@ -243,8 +354,8 @@ def evaluate_cmd(
         click.echo(f"ERROR: could not load benchmark: {exc}", err=True)
         sys.exit(2)
 
-    if dry_run:
-        _print_dry_run(benchmark)
+    if dry_run and question_form == "support":
+        _print_dry_run(benchmark, strip_tex=strip_tex)
         return
 
     # Resolve an explicit --coherence-frame up front: an unknown id fails
@@ -257,6 +368,14 @@ def evaluate_cmd(
         except ValueError as exc:
             click.echo(f"ERROR: {exc}", err=True)
             sys.exit(2)
+
+    if dry_run:
+        # Coherence: after the frame is resolved, so the dry run prints the
+        # frame the run would use and fails on an unknown id as the run does.
+        _print_coherence_dry_run(
+            benchmark, coherence_frame=coherence_frame, strip_tex=strip_tex
+        )
+        return
 
     provider: Provider
     if replay_from is not None:
@@ -334,6 +453,11 @@ def evaluate_cmd(
         variants = [paraphrase_variant]
     else:
         variants = [0]
+
+    if log_path is not None:
+        # With --log, evaluate()'s warning goes to the run log, so say it on
+        # the terminal once. Without --log the warning itself prints.
+        echo_unapplied_verification_prompt(benchmark, question_form)
 
     for v in variants:
         # Suffix per-variant paths only when actually cycling, so single-

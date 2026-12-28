@@ -26,6 +26,10 @@ parameter-change effects). It cannot audit that the two runs happened
 on different occasions — the analyst's honesty in producing two
 independent runs is the audit, with provider response IDs and
 timestamps recorded as supporting evidence where available.
+
+For coherence runs the ``endorsement_config`` comparison leaves out
+``verification_prompt_id``, which names a prompt such a run never sends
+(see :func:`_conformance_config`).
 """
 
 from __future__ import annotations
@@ -38,7 +42,7 @@ from . import __version__
 
 if TYPE_CHECKING:
     from .benchmark import Benchmark
-    from .evaluation import Evaluation
+    from .evaluation import EndorsementConfig, Evaluation
     from .report import IdentityCriterion
 
 log = logging.getLogger(__name__)
@@ -209,13 +213,31 @@ class RetestResult:
 # ---- Comparison logic -----------------------------------------------------
 
 
+def _conformance_config(cfg: EndorsementConfig) -> EndorsementConfig:
+    """``cfg`` as the setup-conformance check compares it.
+
+    A coherence run sends no verification prompt, so its
+    ``verification_prompt_id`` says nothing about the setup: evaluations
+    written up to v0.17.12 carry the id of whatever support prompt the
+    benchmark bound, later ones the field's default. The field is set
+    aside for coherence runs, so runs from before and after compose. A
+    support run is compared on every field, as before, and so is any pair
+    in which an evaluation records no benchmark hash (see
+    :func:`_check_compatibility`).
+    """
+    if cfg.question_form == "coherence":
+        return cfg.model_copy(update={"verification_prompt_id": ""})
+    return cfg
+
+
 def _check_compatibility(
     eta_a: Evaluation, eta_b: Evaluation
 ) -> None:
     """Verify the *setup-conformance* portion of an individuation criterion.
 
-    Two evaluations must agree on benchmark hash, endorsement config,
-    and paraphrase variant before they can be paired for a retest.
+    Two evaluations must agree on benchmark hash, endorsement config
+    (as :func:`_conformance_config` compares it), and paraphrase variant
+    before they can be paired for a retest.
     This is a *necessary-but-not-sufficient* condition for the two
     runs to be treated as measurements of the same individual:
     sameness-of-individual is a separate commitment the analyst
@@ -255,7 +277,14 @@ def _check_compatibility(
             f"supplied artifacts do not conform to the setup-conformance "
             f"portion of an individuation criterion."
         )
-    if eta_a.endorsement_config != eta_b.endorsement_config:
+    # evaluate() always records a benchmark hash. An evaluation without one
+    # was built by other means, and nothing says its recorded frame is the
+    # one it was elicited under, so a pair that includes one is compared on
+    # every field, as up to v0.17.12.
+    config_a, config_b = eta_a.endorsement_config, eta_b.endorsement_config
+    if eta_a.benchmark_hash is not None and eta_b.benchmark_hash is not None:
+        config_a, config_b = _conformance_config(config_a), _conformance_config(config_b)
+    if config_a != config_b:
         raise RetestConfigMismatchError(
             f"endorsement_config mismatch: run A = "
             f"{eta_a.endorsement_config}, run B = {eta_b.endorsement_config}; "

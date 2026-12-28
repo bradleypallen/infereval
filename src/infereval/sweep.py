@@ -36,6 +36,7 @@ from .metrics import (
 if TYPE_CHECKING:
     from .benchmark import Benchmark
     from .providers.base import Provider
+    from .templates import CoherenceFrame
 
 
 # Supported sweep parameters and how their string values coerce.
@@ -79,7 +80,11 @@ class SweepResult:
 
     @property
     def kappa_c_range(self) -> float | None:
-        """Max-minus-min of κ_C across rows; ``None`` if any κ_C is None."""
+        """Max-minus-min of κ_C over the rows where κ_C is defined.
+
+        Rows with an undefined κ_C are left out. ``None`` when fewer than
+        two rows have a defined κ_C.
+        """
         ks = [r.kappa_c for r in self.rows if r.kappa_c is not None]
         if len(ks) < 2:
             return None
@@ -184,16 +189,42 @@ def run_sweep(
     config: EndorsementConfig | None = None,
     params: ProviderParams | None = None,
     run_id_prefix: str | None = None,
+    strip_tex: bool = True,
+    coherence_frame: CoherenceFrame | None = None,
 ) -> SweepResult:
     """Run :func:`evaluate` once per value and bundle the metrics.
 
     Per-value outputs land in ``out_dir`` with deterministic names so a
     re-run replaces them in place.
+
+    ``strip_tex`` is passed to every per-value :func:`evaluate` call and
+    is held fixed across the sweep: whether to strip ``$...$`` TeX-math
+    delimiters from bearer expressions at prompt-construction time
+    (default ``True``). Each per-value run log records it in its
+    ``run.started`` event.
+
+    ``coherence_frame`` is passed to every per-value :func:`evaluate`
+    call too. An explicit frame takes precedence over the benchmark's
+    ``coherence_frame_id``, including the thin frame; ``None`` leaves
+    the resolution to :func:`evaluate`.
+
+    A swept ``paraphrase_variant`` must be one the benchmark has
+    (``0`` to ``benchmark.n_paraphrase_variants - 1``), as ``evaluate
+    --paraphrase-variant`` requires: a value past the end would send the
+    canonical prompts again under another label.
     """
     if parameter not in _SUPPORTED_PARAMS:
         raise SweepError(f"unsupported sweep parameter: {parameter!r}")
     if not values:
         raise SweepError("--values must contain at least one value")
+    if parameter == "paraphrase_variant":
+        n_variants = benchmark.n_paraphrase_variants
+        for value in values:
+            if not isinstance(value, int) or not 0 <= value < n_variants:
+                raise SweepError(
+                    f"paraphrase_variant={value!r} out of range; benchmark admits "
+                    f"variants 0..{n_variants - 1}."
+                )
 
     out_dir.mkdir(parents=True, exist_ok=True)
     base_config = config or EndorsementConfig()
@@ -219,6 +250,8 @@ def run_sweep(
             provider,
             config=cfg,
             params=par,
+            strip_tex=strip_tex,
+            coherence_frame=coherence_frame,
             variant=variant,
             run_id=rid,
             log_path=log_path,

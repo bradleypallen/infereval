@@ -239,7 +239,9 @@ class TestResolutionPrecedence:
         eta = self._evaluate(
             bench,
             config=EndorsementConfig(
-                n_samples=1, coherence_frame_id="defeasible-coherence-underdet-v1"
+                n_samples=1,
+                question_form="support",
+                coherence_frame_id="defeasible-coherence-underdet-v1",
             ),
         )
         assert (
@@ -258,7 +260,9 @@ class TestResolutionPrecedence:
         eta = self._evaluate(
             bench,
             config=EndorsementConfig(
-                n_samples=1, coherence_frame_id="defeasible-coherence-underdet-v1"
+                n_samples=1,
+                question_form="support",
+                coherence_frame_id="defeasible-coherence-underdet-v1",
             ),
             coherence_frame=THIN_COHERENCE_FRAME,
         )
@@ -291,7 +295,7 @@ class TestProvenance:
         eta = evaluate(
             bench,
             ScriptedProvider(responses=["INCOHERENT"]),
-            config=EndorsementConfig(n_samples=1),
+            config=EndorsementConfig(n_samples=1, question_form="support"),
             run_id="frame-provenance-test",
         )
         data = json.loads(eta.dumps())
@@ -324,7 +328,7 @@ class TestLegacyBackfill:
         eta = evaluate(
             _bench(),
             ScriptedProvider(responses=["INCOHERENT"]),
-            config=EndorsementConfig(n_samples=1),
+            config=EndorsementConfig(n_samples=1, question_form="support"),
             run_id="frame-legacy-backfill-test",
         )
         data = json.loads(eta.dumps())
@@ -336,7 +340,7 @@ class TestLegacyBackfill:
         eta = evaluate(
             _bench(),
             ScriptedProvider(responses=["INCOHERENT"]),
-            config=EndorsementConfig(n_samples=1),
+            config=EndorsementConfig(n_samples=1, question_form="support"),
             run_id="frame-roundtrip-test",
         )
         data = json.loads(eta.dumps())
@@ -367,7 +371,9 @@ def _retest_eval(run_id: str, frame_id: str) -> Evaluation:
         benchmark_id="bench",
         benchmark_hash="abc123",
         model=ModelInfo(provider="mock", model_id="t1", params=ProviderParams()),
-        endorsement_config=EndorsementConfig(coherence_frame_id=frame_id),
+        endorsement_config=EndorsementConfig(
+            question_form="support", coherence_frame_id=frame_id
+        ),
         items=[_retest_item("a"), _retest_item("b")],
     )
 
