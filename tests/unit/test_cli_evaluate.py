@@ -27,7 +27,9 @@ STOP_SIGN_PATH = REPO_ROOT / "examples" / "stop_sign" / "benchmark.json"
 class TestDryRun:
     def test_dry_run_no_provider_required(self) -> None:
         runner = CliRunner()
-        result = runner.invoke(cli, ["evaluate", str(STOP_SIGN_PATH), "--dry-run"])
+        result = runner.invoke(
+            cli, ["evaluate", str(STOP_SIGN_PATH), "--dry-run", "--question-form", "support"]
+        )
         assert result.exit_code == 0, result.output
         assert "Dry run" in result.output
         assert "default-v1" in result.output
@@ -38,7 +40,9 @@ class TestDryRun:
 
     def test_dry_run_prompts_are_tex_stripped(self) -> None:
         runner = CliRunner()
-        result = runner.invoke(cli, ["evaluate", str(STOP_SIGN_PATH), "--dry-run"])
+        result = runner.invoke(
+            cli, ["evaluate", str(STOP_SIGN_PATH), "--dry-run", "--question-form", "support"]
+        )
         # "$a$" should not appear; "a" should appear
         assert "$" not in result.output
         assert "a is a stop sign" in result.output
@@ -71,6 +75,7 @@ class TestFullRun:
                     "--temperature", "0.0",
                     "--max-tokens", "8",
                     "--run-id", "test-run-001",
+                    "--question-form", "support",
                 ],
             )
         assert result.exit_code == 0, result.output
@@ -104,6 +109,7 @@ class TestFullRun:
                     "--temperature", "0.3",
                     "--max-tokens", "16",
                     "--seed", "123",
+                    "--question-form", "support",
                 ],
             )
         assert result.exit_code == 0, result.output
@@ -126,6 +132,7 @@ class TestFullRun:
                     "evaluate", str(STOP_SIGN_PATH),
                     "--provider", "openai", "--model", "gpt-4o",
                     "--output", str(out_path), "--n-samples", "1",
+                    "--question-form", "support",
                 ],
             )
         assert result.exit_code == 0, result.output
@@ -153,6 +160,7 @@ class TestCoherenceFrame:
                     "--output", str(out_path),
                     "--n-samples", "1",
                     "--coherence-frame", "defeasible-coherence-explicit-v1",
+                    "--question-form", "support",
                 ],
             )
         assert result.exit_code == 0, result.output
@@ -178,6 +186,7 @@ class TestCoherenceFrame:
                     "--provider", "openai", "--model", "gpt-4o-mini",
                     "--output", str(out_path),
                     "--n-samples", "1",
+                    "--question-form", "support",
                 ],
             )
         assert result.exit_code == 0, result.output
@@ -297,6 +306,7 @@ class TestOpenRouter:
                     "--n-samples", "1",
                     "--http-referer", "https://example.com",
                     "--x-title", "infereval-test",
+                    "--question-form", "support",
                 ],
             )
         assert result.exit_code == 0, result.output
@@ -323,6 +333,7 @@ class TestOutputShape:
                     "--provider", "openai", "--model", "gpt-4o-mini",
                     "--output", str(out_path),
                     "--n-samples", "1",
+                    "--question-form", "support",
                 ],
             )
         assert result.exit_code == 0
@@ -344,6 +355,7 @@ class TestOutputShape:
                     "--provider", "openai", "--model", "gpt-4o-mini",
                     "--output", str(out_path),
                     "--n-samples", "1",
+                    "--question-form", "support",
                 ],
             )
         with out_path.open("r", encoding="utf-8") as f:
@@ -398,6 +410,7 @@ class TestParaphraseCycleCLI:
                     "--provider", "openai", "--model", "gpt-4o",
                     "--output", str(out_path), "--n-samples", "1",
                     "--paraphrase-variant", "1",
+                    "--question-form", "support",
                 ],
             )
         assert result.exit_code == 0, result.output
@@ -419,6 +432,7 @@ class TestParaphraseCycleCLI:
                     "--provider", "openai", "--model", "gpt-4o",
                     "--output", str(out_path), "--n-samples", "1",
                     "--paraphrase-cycle",
+                    "--question-form", "support",
                 ],
             )
         assert result.exit_code == 0, result.output
@@ -449,6 +463,7 @@ class TestParaphraseCycleCLI:
                     "--provider", "openai", "--model", "gpt-4o",
                     "--output", str(out_path), "--log", str(log_path),
                     "--n-samples", "1", "--paraphrase-cycle",
+                    "--question-form", "support",
                 ],
             )
         assert result.exit_code == 0, result.output
@@ -472,6 +487,7 @@ class TestParaphraseCycleCLI:
                     "--provider", "openai", "--model", "gpt-4o",
                     "--output", str(out_path), "--n-samples", "1",
                     "--paraphrase-cycle", "--run-id", "my-run",
+                    "--question-form", "support",
                 ],
             )
         assert result.exit_code == 0, result.output
@@ -534,6 +550,7 @@ class TestParaphraseCycleCLI:
                     "--provider", "openai", "--model", "gpt-4o",
                     "--output", str(out_path), "--n-samples", "1",
                     "--paraphrase-cycle",
+                    "--question-form", "support",
                 ],
             )
         assert result.exit_code == 0, result.output

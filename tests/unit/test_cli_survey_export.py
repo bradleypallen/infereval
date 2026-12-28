@@ -23,7 +23,7 @@ class TestQualtricsExport:
         runner = CliRunner()
         result = runner.invoke(
             cli,
-            ["survey", "export", str(PULM_PATH), "-o", str(out)],
+            ["survey", "export", str(PULM_PATH), "-o", str(out), "--question-form", "support"],
         )
         assert result.exit_code == 0, result.output
         assert out.is_file()
@@ -34,7 +34,9 @@ class TestQualtricsExport:
     def test_no_mapping_sidecar_when_ids_are_safe(self, tmp_path: Path) -> None:
         out = tmp_path / "recruit.qsf"
         runner = CliRunner()
-        runner.invoke(cli, ["survey", "export", str(PULM_PATH), "-o", str(out)])
+        runner.invoke(
+            cli, ["survey", "export", str(PULM_PATH), "-o", str(out), "--question-form", "support"]
+        )
         sidecar = out.with_suffix(".qsf.mapping.json")
         # Pulmonology item ids ("c1"..) are all safe — no sidecar.
         assert not sidecar.exists()
@@ -44,7 +46,12 @@ class TestQualtricsExport:
         runner = CliRunner()
         result = runner.invoke(
             cli,
-            ["survey", "export", str(PULM_PATH), "-o", str(out), "--no-randomize-items"],
+            [
+                "survey", "export", str(PULM_PATH),
+                "-o", str(out),
+                "--no-randomize-items",
+                "--question-form", "support",
+            ],
         )
         assert result.exit_code == 0, result.output
         loaded = json.loads(out.read_text())
@@ -161,7 +168,12 @@ class TestGoogleFormsExport:
         runner = CliRunner()
         result = runner.invoke(
             cli,
-            ["survey", "export", str(PULM_PATH), "-o", str(out), "--platform", "google_forms"],
+            [
+                "survey", "export", str(PULM_PATH),
+                "-o", str(out),
+                "--platform", "google_forms",
+                "--question-form", "support",
+            ],
         )
         assert result.exit_code == 0, result.output
         assert out.is_file()
@@ -181,6 +193,7 @@ class TestGoogleFormsExport:
                 "-o", str(out),
                 "--platform", "google_forms",
                 "--no-randomize-items",
+                "--question-form", "support",
             ],
         )
         assert result.exit_code == 0, result.output
@@ -194,7 +207,12 @@ class TestSurveyMonkeyExport:
         runner = CliRunner()
         result = runner.invoke(
             cli,
-            ["survey", "export", str(PULM_PATH), "-o", str(out), "--platform", "surveymonkey"],
+            [
+                "survey", "export", str(PULM_PATH),
+                "-o", str(out),
+                "--platform", "surveymonkey",
+                "--question-form", "support",
+            ],
         )
         assert result.exit_code == 2
         assert "SURVEYMONKEY_ACCESS_TOKEN" in result.output
@@ -211,7 +229,12 @@ class TestSurveyMonkeyExport:
         with patch("urllib.request.urlopen", side_effect=fake_urlopen):
             result = runner.invoke(
                 cli,
-                ["survey", "export", str(PULM_PATH), "-o", str(out), "--platform", "surveymonkey"],
+                [
+                    "survey", "export", str(PULM_PATH),
+                    "-o", str(out),
+                    "--platform", "surveymonkey",
+                    "--question-form", "support",
+                ],
             )
         assert result.exit_code == 0, result.output
         # Response written to the file the user specified.

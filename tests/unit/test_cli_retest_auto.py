@@ -90,6 +90,7 @@ class TestHappyPath:
                     "--provider", "openai", "--model", "gpt-4o",
                     "--n-samples", "3",
                     "-o", str(out),
+                    "--question-form", "support",
                 ],
             )
         assert result.exit_code == 0, result.output
@@ -121,6 +122,7 @@ class TestHappyPath:
                     "--benchmark", str(STOP_SIGN_PATH),
                     "--provider", "openai", "--model", "gpt-4o",
                     "--n-samples", "3",
+                    "--question-form", "support",
                 ],
             )
         assert result.exit_code == 0, result.output
@@ -147,6 +149,7 @@ class TestSaveEtas:
                     "--provider", "openai", "--model", "gpt-4o",
                     "--n-samples", "3",
                     "--save-etas", str(save_dir),
+                    "--question-form", "support",
                 ],
             )
         assert result.exit_code == 0, result.output
@@ -179,6 +182,7 @@ class TestInterval:
                     "--provider", "openai", "--model", "gpt-4o",
                     "--n-samples", "3",
                     "--interval-s", "1",
+                    "--question-form", "support",
                 ],
             )
             elapsed = time.monotonic() - t0
@@ -209,6 +213,7 @@ class TestMultiInterval:
                     "--n-samples", "3",
                     "--interval-s", "0", "--interval-s", "0",
                     "-o", str(out),
+                    "--question-form", "support",
                 ],
             )
         assert result.exit_code == 0, result.output
@@ -240,6 +245,7 @@ class TestMultiInterval:
                     "--provider", "openai", "--model", "gpt-4o",
                     "--n-samples", "3",
                     "-o", str(out),  # no --interval-s — default (0,)
+                    "--question-form", "support",
                 ],
             )
         assert result.exit_code == 0, result.output
@@ -264,6 +270,7 @@ class TestMultiInterval:
                     "--n-samples", "3",
                     "--interval-s", "0", "--interval-s", "0", "--interval-s", "0",
                     "--save-etas", str(save_dir),
+                    "--question-form", "support",
                 ],
             )
         assert result.exit_code == 0, result.output
@@ -290,6 +297,7 @@ class TestMultiInterval:
                     "--provider", "openai", "--model", "gpt-4o",
                     "--n-samples", "3",
                     "--interval-s", "0", "--interval-s", "1",
+                    "--question-form", "support",
                 ],
             )
             elapsed = time.monotonic() - t0
@@ -315,6 +323,7 @@ class TestMultiInterval:
                     "--provider", "openai", "--model", "gpt-4o",
                     "--n-samples", "3",
                     "--interval-s", "0", "--interval-s", "0",
+                    "--question-form", "support",
                     "-o", str(out),
                 ],
             )
@@ -339,6 +348,7 @@ class TestMultiInterval:
                     "--n-samples", "3",
                     "--interval-s", "0", "--interval-s", "0", "--interval-s", "0",
                     "-o", str(out),
+                    "--question-form", "support",
                 ],
             )
         assert result.exit_code == 0, result.output
@@ -374,6 +384,7 @@ def _capture_baseline_eta(tmp_path: Path) -> Path:
                 "--provider", "openai", "--model", "gpt-4o",
                 "--n-samples", "3",
                 "--save-etas", str(save_dir),
+                "--question-form", "support",
             ],
         )
     assert result.exit_code == 0, result.output
@@ -400,6 +411,7 @@ class TestBaselineFrom:
                     "--n-samples", "3",
                     "--baseline-from", str(baseline_path),
                     "-o", str(out),
+                    "--question-form", "support",
                 ],
             )
         assert result.exit_code == 0, result.output
@@ -439,6 +451,7 @@ class TestBaselineFrom:
                     "--n-samples", "3",
                     "--baseline-from", str(baseline_path),
                     "-o", str(out),
+                    "--question-form", "support",
                 ],
             )
         assert result.exit_code == 0, result.output
@@ -479,6 +492,7 @@ class TestBaselineFrom:
                     "--provider", "openai", "--model", "gpt-4o",
                     "--n-samples", "3",
                     "--baseline-from", str(baseline_path),
+                    "--question-form", "support",
                 ],
             )
         assert result.exit_code != 0, result.output
@@ -529,6 +543,7 @@ class TestBaselineFrom:
                     "--claims", str(claims_path),
                     "--baseline-from", str(baseline_path),
                     "-o", str(out),
+                    "--question-form", "support",
                 ],
             )
         assert result.exit_code == 0, result.output
@@ -558,6 +573,7 @@ class TestBaselineFrom:
                     "--n-samples", "3",
                     "--baseline-from", str(baseline_path),
                     "-o", str(out),
+                    "--question-form", "support",
                 ],
             )
         assert result.exit_code == 0, result.output
@@ -582,6 +598,7 @@ class TestBaselineFrom:
                 "--baseline-from", str(baseline_path),
                 "--interval-s", "0",
                 "--interval-s", "3600",
+                "--question-form", "support",
             ],
         )
         assert result.exit_code != 0
@@ -624,6 +641,7 @@ def _phase1_multi(
                 "--interval-s", "0",
                 "--save-etas", str(retest_dir),
                 "-o", str(multi_path),
+                "--question-form", "support",
                 *(extra_args or []),
             ],
         )
@@ -652,6 +670,7 @@ class TestAppendTo:
                     "--provider", "openai", "--model", "gpt-4o",
                     "--n-samples", "3",
                     "--append-to", str(multi_path),
+                    "--question-form", "support",
                 ],
             )
         assert result.exit_code == 0, result.output
@@ -696,6 +715,7 @@ class TestAppendTo:
                     "--provider", "openai", "--model", "gpt-4o",
                     "--n-samples", "3",
                     "--append-to", str(multi_path),
+                    "--question-form", "support",
                 ],
             )
         assert result.exit_code == 0, result.output
@@ -727,6 +747,7 @@ class TestAppendTo:
                     "--provider", "openai", "--model", "gpt-4o",
                     "--n-samples", "5",  # mismatch
                     "--append-to", str(multi_path),
+                    "--question-form", "support",
                 ],
             )
         assert result.exit_code != 0
@@ -754,6 +775,7 @@ class TestAppendTo:
                     "--provider", "openai", "--model", "gpt-4o",
                     "--n-samples", "3",
                     "--append-to", str(multi_path),
+                    "--question-form", "support",
                 ],
             )
         assert result.exit_code == 0, result.output
@@ -781,6 +803,7 @@ class TestAppendTo:
                     "--provider", "openai", "--model", "gpt-4o",
                     "--n-samples", "3",
                     "--append-to", str(multi_path),
+                    "--question-form", "support",
                 ],
             )
         assert result.exit_code == 0, result.output
@@ -812,6 +835,7 @@ class TestAppendTo:
                     "--provider", "openai", "--model", "gpt-4o",
                     "--n-samples", "3",
                     "--append-to", str(multi_path),
+                    "--question-form", "support",
                 ],
             )
         assert result.exit_code == 0, result.output
@@ -840,6 +864,7 @@ class TestCoherenceFrame:
                     "--n-samples", "3",
                     "--coherence-frame", "defeasible-coherence-explicit-v1",
                     "--save-etas", str(save_dir),
+                    "--question-form", "support",
                 ],
             )
         assert result.exit_code == 0, result.output
@@ -887,6 +912,7 @@ class TestCoherenceFrame:
                     "--n-samples", "3",
                     "--coherence-frame", "defeasible-coherence-explicit-v1",
                     "--save-etas", str(save_dir),
+                    "--question-form", "support",
                 ],
             )
         assert result.exit_code == 0, result.output
@@ -909,6 +935,7 @@ class TestCoherenceFrame:
                     "--n-samples", "3",
                     "--baseline-from", str(baseline_path),
                     "--save-etas", str(fresh_dir),
+                    "--question-form", "support",
                 ],
             )
         assert result.exit_code == 0, result.output
@@ -938,6 +965,7 @@ class TestCoherenceFrame:
                     "--n-samples", "3",
                     "--baseline-from", str(baseline_path),
                     "--coherence-frame", "defeasible-coherence-explicit-v1",
+                    "--question-form", "support",
                 ],
             )
         assert result.exit_code != 0, result.output
@@ -966,6 +994,7 @@ class TestCoherenceFrame:
                     "--provider", "openai", "--model", "gpt-4o",
                     "--n-samples", "3",
                     "--append-to", str(multi_path),
+                    "--question-form", "support",
                 ],
             )
         assert result.exit_code == 0, result.output
@@ -1014,6 +1043,7 @@ class TestProviderErrors:
                     "--provider", "openai", "--model", "gpt-4o",
                     "--n-samples", "3",
                     "--save-etas", str(save_dir),
+                    "--question-form", "support",
                 ],
             )
         assert result.exit_code == 1, result.output

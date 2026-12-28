@@ -81,7 +81,9 @@ class TestEndToEnd:
             _bench_dict(placeholders=["good", "bad", "contested"])
         )
         provider = ScriptedProvider(responses=["GOOD"] * 100)
-        eta = evaluate(bench, provider, config=EndorsementConfig(n_samples=2))
+        eta = evaluate(
+            bench, provider, config=EndorsementConfig(n_samples=2, question_form="support")
+        )
         assert "placeholder" not in eta.dumps()
 
     def test_kappa_invariant_to_placeholder(self) -> None:
@@ -92,7 +94,7 @@ class TestEndToEnd:
             eta = evaluate(
                 bench,
                 ScriptedProvider(responses=list(provider_responses)),
-                config=EndorsementConfig(n_samples=1),
+                config=EndorsementConfig(n_samples=1, question_form="support"),
             )
             return (
                 cohens_kappa(eta, consensus_reference(eta)),

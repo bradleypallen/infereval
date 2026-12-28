@@ -20,18 +20,18 @@ def _pulm() -> Benchmark:
 
 class TestGasStructure:
     def test_emits_createForm_entry_point(self) -> None:  # noqa: N802 -- entry-point literal
-        gs, _ = build_gas_script(_pulm())
+        gs, _ = build_gas_script(_pulm(), question_form="support")
         assert "function createForm() {" in gs
         assert "FormApp.create(" in gs
 
     def test_emits_logger_log_of_published_url(self) -> None:
-        gs, _ = build_gas_script(_pulm())
+        gs, _ = build_gas_script(_pulm(), question_form="support")
         # The user reads the published URL from the Apps Script execution log.
         assert "form.getPublishedUrl()" in gs
         assert "Logger.log(" in gs
 
     def test_expertise_question_first(self) -> None:
-        gs, _ = build_gas_script(_pulm())
+        gs, _ = build_gas_script(_pulm(), question_form="support")
         # Expertise is rendered as an addParagraphTextItem before any
         # addMultipleChoiceItem.
         expertise_pos = gs.index(".addParagraphTextItem()")
@@ -40,17 +40,17 @@ class TestGasStructure:
 
     def test_one_mc_per_item(self) -> None:
         bench = _pulm()
-        gs, _ = build_gas_script(bench, include_rationales=False)
+        gs, _ = build_gas_script(bench, include_rationales=False, question_form="support")
         assert gs.count("addMultipleChoiceItem()") == bench.n
 
     def test_two_TE_per_rationale_item_plus_one_expertise(self) -> None:  # noqa: N802 -- literal
         bench = _pulm()
-        gs, _ = build_gas_script(bench, include_rationales=True)
+        gs, _ = build_gas_script(bench, include_rationales=True, question_form="support")
         # 1 expertise + n rationale.
         assert gs.count("addParagraphTextItem()") == 1 + bench.n
 
     def test_choices_are_default_verdict_strings(self) -> None:
-        gs, _ = build_gas_script(_pulm())
+        gs, _ = build_gas_script(_pulm(), question_form="support")
         for choice in DEFAULT_VERDICT_CHOICES:
             # JSON encoding escapes em-dash to —; assert on the
             # word-only prefix instead.
@@ -60,7 +60,7 @@ class TestGasStructure:
 class TestRandomizationWarning:
     def test_randomize_on_emits_warning_log_and_comment(self, caplog) -> None:
         with caplog.at_level(logging.WARNING, logger="infereval.survey.google_forms_gas"):
-            gs, _ = build_gas_script(_pulm(), randomize_items=True)
+            gs, _ = build_gas_script(_pulm(), randomize_items=True, question_form="support")
         # Logged warning at INFO/WARNING level.
         assert any("randomize_items_ignored" in r.message for r in caplog.records)
         # Comment in the generated source explains the limitation.
@@ -69,7 +69,7 @@ class TestRandomizationWarning:
 
     def test_randomize_off_no_warning(self, caplog) -> None:
         with caplog.at_level(logging.WARNING, logger="infereval.survey.google_forms_gas"):
-            gs, _ = build_gas_script(_pulm(), randomize_items=False)
+            gs, _ = build_gas_script(_pulm(), randomize_items=False, question_form="support")
         assert not any("randomize_items_ignored" in r.message for r in caplog.records)
         # No comment block warning about the limitation either.
         assert "NOTE: --randomize-items was requested" not in gs
@@ -81,7 +81,7 @@ class TestMapping:
         respondent-visible question titles. The mapping is carried via
         the sidecar; the title uses ``Item N of M`` as the parse anchor."""
         bench = _pulm()
-        gs, _mapping = build_gas_script(bench)
+        gs, _mapping = build_gas_script(bench, question_form="support")
         assert "[item:" not in gs
 
     def test_visible_titles_use_short_item_n_anchors(self) -> None:
@@ -90,7 +90,7 @@ class TestMapping:
         full prompt lives in the PageBreak's helpText / section
         description."""
         bench = _pulm()
-        gs, _ = build_gas_script(bench, include_rationales=True)
+        gs, _ = build_gas_script(bench, include_rationales=True, question_form="support")
         # Section title (page break) preserves the progress indicator.
         for i in range(1, bench.n + 1):
             assert f'.setTitle("Item {i} of {bench.n}")' in gs
@@ -106,7 +106,7 @@ class TestMapping:
         the page break's helpText / section description, not the
         question title."""
         bench = _pulm()
-        gs, _ = build_gas_script(bench)
+        gs, _ = build_gas_script(bench, question_form="support")
         # Every page break carries a setHelpText with the question-header
         # boilerplate and a Premises section.
         assert ".setHelpText(" in gs
@@ -115,6 +115,6 @@ class TestMapping:
 
     def test_safe_ids_pass_through_unhashed(self) -> None:
         bench = _pulm()
-        _gs, mapping = build_gas_script(bench)
+        _gs, mapping = build_gas_script(bench, question_form="support")
         for row in mapping:
             assert row["was_hashed"] is False

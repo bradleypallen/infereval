@@ -63,6 +63,7 @@ def _model_user_prompt(bench: Benchmark, item_index: int) -> str:
         premise_builder=pb,
         conclusion_builder=cb,
         verification_prompt=resolve_verification_prompt(bench.verification_prompt),
+        question_form="support",
     )
     return record.rendered_user_prompt
 
@@ -91,23 +92,30 @@ class TestRender:
         # Items with several premises exercise the joiner and bearer order.
         multi = next(i for i, it in enumerate(bench.items) if len(it.premises) > 1)
         for idx in (0, multi):
-            sq = render_survey_question(bench, bench.items[idx])
+            sq = render_survey_question(bench, bench.items[idx], question_form="support")
             assert sq.body + "\nVerdict:" == _model_user_prompt(bench, idx)
-        assert " and " in render_survey_question(bench, bench.items[multi]).body
+        assert (
+            " and "
+            in render_survey_question(bench, bench.items[multi], question_form="support").body
+        )
 
     def test_choices_replace_default_labels(self) -> None:
-        sq = render_survey_question(_bench(survey_choices=LABELS), _bench().items[0])
+        sq = render_survey_question(
+            _bench(survey_choices=LABELS), _bench().items[0], question_form="support"
+        )
         assert sq.choices == tuple(LABELS)
 
     def test_defaults_unchanged_without_fields(self) -> None:
         bench = _bench()
-        sq = render_survey_question(bench, bench.items[0])
+        sq = render_survey_question(bench, bench.items[0], question_form="support")
         assert sq.choices == DEFAULT_VERDICT_CHOICES
         assert sq.body.startswith("Premises:\n- ")
 
     def test_qsf_uses_body_stem_and_labels(self) -> None:
         bench = _bench(survey_body=BODY, survey_choices=LABELS)
-        qsf, mapping = build_qsf(bench, header_mode="instructions", include_rationales=False)
+        qsf, mapping = build_qsf(
+            bench, header_mode="instructions", include_rationales=False, question_form="support"
+        )
         q = next(
             el["Payload"] for el in qsf["SurveyElements"]
             if el["Element"] == "SQ"
@@ -120,16 +128,20 @@ class TestRender:
 
 class TestDecode:
     def test_declared_labels_decode_by_position(self) -> None:
-        got = [verdict_from_choice_text(c, choices=tuple(LABELS)) for c in LABELS]
+        got = [
+            verdict_from_choice_text(c, choices=tuple(LABELS), question_form="support")
+            for c in LABELS
+        ]
         assert got == [Verdict.GOOD, Verdict.BAD, Verdict.ABSTAIN]
 
     def test_cant_tell_needs_declared_labels(self) -> None:
         with pytest.raises(ValueError, match="unrecognised"):
-            verdict_from_choice_text("Can't tell")
+            verdict_from_choice_text("Can't tell", question_form="support")
 
     def test_default_labels_still_decode_with_choices(self) -> None:
         assert verdict_from_choice_text(
-            DEFAULT_VERDICT_CHOICES[2], choices=tuple(LABELS)
+            DEFAULT_VERDICT_CHOICES[2], choices=tuple(LABELS),
+            question_form="support",
         ) is Verdict.ABSTAIN
 
     def test_qualtrics_import_with_declared_labels(self, tmp_path: Path) -> None:
@@ -145,5 +157,7 @@ class TestDecode:
         path = tmp_path / "relabelled.csv"
         with path.open("w", encoding="utf-8", newline="") as fh:
             csv.writer(fh).writerows(rows)
-        got = parse_qualtrics_csv(path, choices=tuple(LABELS))
-        assert [r.verdicts for r in got] == [r.verdicts for r in parse_qualtrics_csv(FIXTURE)]
+        got = parse_qualtrics_csv(path, choices=tuple(LABELS), question_form="support")
+        assert [r.verdicts for r in got] == [
+            r.verdicts for r in parse_qualtrics_csv(FIXTURE, question_form="support")
+        ]

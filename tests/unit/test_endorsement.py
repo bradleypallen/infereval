@@ -47,6 +47,7 @@ def _run(
         premise_builder=PREMISE_BUILDER,
         conclusion_builder=CONCLUSION_BUILDER,
         request_id_prefix="run-1:row-x",
+        question_form="support",
     )
 
 
@@ -177,6 +178,7 @@ class TestPromptConstruction:
             premise_builder=PREMISE_BUILDER,
             conclusion_builder=CONCLUSION_BUILDER,
             strip_tex=False,
+            question_form="support",
         )
         assert "$a$" in record.premise_context
 
@@ -217,6 +219,7 @@ class TestSampleRequestShape:
             ProviderParams(temperature=0.5, max_tokens=10),
             premise_builder=PREMISE_BUILDER,
             conclusion_builder=CONCLUSION_BUILDER,
+            question_form="support",
         )
         assert len(p.requests) == 4
 
@@ -230,6 +233,7 @@ class TestSampleRequestShape:
             ProviderParams(temperature=0.7, max_tokens=16, top_p=0.9, seed=42),
             premise_builder=PREMISE_BUILDER,
             conclusion_builder=CONCLUSION_BUILDER,
+            question_form="support",
         )
         first = p.requests[0]
         assert first.temperature == 0.7
@@ -249,6 +253,7 @@ class TestSampleRequestShape:
             premise_builder=PREMISE_BUILDER,
             conclusion_builder=CONCLUSION_BUILDER,
             request_id_prefix="run-abc:row-0",
+            question_form="support",
         )
         ids = [req.request_id for req in p.requests]
         assert ids == ["run-abc:row-0:sample-0", "run-abc:row-0:sample-1", "run-abc:row-0:sample-2"]
@@ -552,6 +557,7 @@ class TestParaphraseVariants:
             conclusion_builder=CONCLUSION_BUILDER,
             verification_prompt=DEFAULT_VERIFICATION_PROMPT,
             variant=variant,
+            question_form="support",
         )
         return captured[0]
 

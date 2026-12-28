@@ -54,7 +54,12 @@ class TestQsfHandoff:
     def test_embedded_data_node_is_first_and_captures_prolific_fields(
         self, randomize: bool
     ) -> None:
-        qsf, _ = build_qsf(_pulm(), randomize_items=randomize, prolific_completion_code=CODE)
+        qsf, _ = build_qsf(
+            _pulm(),
+            randomize_items=randomize,
+            prolific_completion_code=CODE,
+            question_form="support",
+        )
         flow = _element(qsf, "FL")
         first = flow["Flow"][0]
         assert first["Type"] == "EmbeddedData"
@@ -63,8 +68,13 @@ class TestQsfHandoff:
 
     @pytest.mark.parametrize("randomize", [True, False])
     def test_flow_ids_unique_and_count_includes_new_node(self, randomize: bool) -> None:
-        base, _ = build_qsf(_pulm(), randomize_items=randomize)
-        qsf, _ = build_qsf(_pulm(), randomize_items=randomize, prolific_completion_code=CODE)
+        base, _ = build_qsf(_pulm(), randomize_items=randomize, question_form="support")
+        qsf, _ = build_qsf(
+            _pulm(),
+            randomize_items=randomize,
+            prolific_completion_code=CODE,
+            question_form="support",
+        )
         flow, base_flow = _element(qsf, "FL"), _element(base, "FL")
         ids = ["FL_1", *_flow_ids(flow["Flow"])]
         assert len(ids) == len(set(ids))
@@ -73,18 +83,18 @@ class TestQsfHandoff:
         assert _flow_ids(flow["Flow"])[1:] == _flow_ids(base_flow["Flow"])
 
     def test_survey_ends_with_redirect_to_prolific(self) -> None:
-        qsf, _ = build_qsf(_pulm(), prolific_completion_code=CODE)
+        qsf, _ = build_qsf(_pulm(), prolific_completion_code=CODE, question_form="support")
         options = _element(qsf, "SO")
         assert options["SurveyTermination"] == "Redirect"
         assert options["EOSRedirectURL"] == completion_url(CODE)
 
     def test_default_export_unchanged(self) -> None:
         """No code: no Embedded Data, default termination, same bytes as before."""
-        qsf, _ = build_qsf(_pulm())
+        qsf, _ = build_qsf(_pulm(), question_form="support")
         assert all(n["Type"] != "EmbeddedData" for n in _element(qsf, "FL")["Flow"])
         assert _element(qsf, "SO")["SurveyTermination"] == "DefaultMessage"
         assert "EOSRedirectURL" not in _element(qsf, "SO")
-        assert json.dumps(qsf) == json.dumps(build_qsf(_pulm())[0])
+        assert json.dumps(qsf) == json.dumps(build_qsf(_pulm(), question_form="support")[0])
 
     def test_invalid_code_raises(self) -> None:
         with pytest.raises(ValueError, match="completion code"):
@@ -104,8 +114,8 @@ class TestImportSkipsProlificColumns:
         with path.open("w", encoding="utf-8", newline="") as fh:
             csv.writer(fh).writerows(rows)
 
-        with_ids = parse_qualtrics_csv(path)
-        plain = parse_qualtrics_csv(FIXTURE)
+        with_ids = parse_qualtrics_csv(path, question_form="support")
+        plain = parse_qualtrics_csv(FIXTURE, question_form="support")
         assert [r.verdicts for r in with_ids] == [r.verdicts for r in plain]
         for r in with_ids:
             assert not set(r.verdicts) & set(PROLIFIC_FIELDS)
@@ -118,7 +128,7 @@ class TestCli:
         result = CliRunner().invoke(
             cli,
             ["survey", "export", str(PULM_PATH), "-o", str(out),
-             "--prolific-completion-code", CODE],
+             "--prolific-completion-code", CODE, "--question-form", "support"],
         )
         assert result.exit_code == 0, result.output
         qsf = json.loads(out.read_text())

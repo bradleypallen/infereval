@@ -124,7 +124,9 @@ class TestExport:
     def test_checks_randomized_with_items_repeats_after(self) -> None:
         bench = _bench()
         spec = _spec(bench)
-        qsf, mapping = build_qsf(bench, header_mode="instructions", quality=spec)
+        qsf, mapping = build_qsf(
+            bench, header_mode="instructions", quality=spec, question_form="support"
+        )
         qs = _questions(qsf)
         flow = _flow(qsf)
         main, repeats = [n for n in flow if n["Type"] == "BlockRandomizer"]
@@ -152,7 +154,9 @@ class TestExport:
 
     def test_pages_look_like_items(self) -> None:
         bench = _bench()
-        qsf, mapping = build_qsf(bench, header_mode="instructions", quality=_spec(bench))
+        qsf, mapping = build_qsf(
+            bench, header_mode="instructions", quality=_spec(bench), question_form="support"
+        )
         qs = _questions(qsf)
         tag = mapping[1]["verdict_data_export_tag"]
         assert qs[f"repeat_{tag}"]["QuestionText"] == qs[tag]["QuestionText"]
@@ -170,6 +174,7 @@ class TestExport:
         qsf, mapping = build_qsf(
             bench, header_mode="instructions", quality=_spec(bench), randomize_items=False,
             include_rationales=False,
+            question_form="support",
         )
         qs = _questions(qsf)
         q_by_id = {q["QuestionID"]: t for t, q in qs.items()}
@@ -185,15 +190,24 @@ class TestExport:
 
     def test_unchanged_without_spec(self) -> None:
         bench = _bench()
-        assert build_qsf(bench, quality=None) == build_qsf(bench)
+        assert build_qsf(bench, quality=None, question_form="support") == build_qsf(
+            bench, question_form="support"
+        )
 
     def test_bad_answer_and_unknown_repeat_rejected(self) -> None:
         bench = _bench()
         with pytest.raises(ValueError, match="not one of the answer labels"):
-            build_qsf(bench, quality=QualitySpec(
-                attention_checks=(AttentionCheck("ac1", "Choose Maybe.", "Maybe"),)))
+            build_qsf(
+                bench,
+                quality=QualitySpec(
+                    attention_checks=(AttentionCheck("ac1", "Choose Maybe.", "Maybe"),)
+                ),
+                question_form="support",
+            )
         with pytest.raises(ValueError, match="not in the benchmark"):
-            build_qsf(bench, quality=QualitySpec(repeats=("no_such_item",)))
+            build_qsf(
+                bench, quality=QualitySpec(repeats=("no_such_item",)), question_form="support"
+            )
 
     def test_reserved_item_tag_refused(self) -> None:
         data = _bench_dict()
@@ -205,7 +219,9 @@ class TestExport:
 def _csv(tmp_path: Path, bench: Benchmark, respondents: list[dict[str, Any]]) -> Path:
     """Qualtrics rows; each respondent dict gives verdict/confidence per item index,
     repeat answers, check answers and duration."""
-    _, mapping = build_qsf(bench, header_mode="instructions", include_rationales=False)
+    _, mapping = build_qsf(
+        bench, header_mode="instructions", include_rationales=False, question_form="support"
+    )
     tags = [m["verdict_data_export_tag"] for m in mapping]
     header = ["ResponseId", "Finished", "Duration (in seconds)", "expertise"]
     for t in tags:
@@ -241,6 +257,7 @@ class TestImport:
         resp = parse_qualtrics_csv(
             _csv(tmp_path, bench, RESPONDENTS), choices=tuple(VERDICTS),
             confidence=ConfidenceScale("How confident?", tuple(LABELS)),
+            question_form="support",
         )
         r0 = resp[0]
         assert r0.duration_seconds == 1800.0
@@ -252,7 +269,8 @@ class TestImport:
         bench = _bench()
         scale = resolve_verification_prompt(bench.verification_prompt).survey_confidence
         resp = parse_qualtrics_csv(
-            _csv(tmp_path, bench, RESPONDENTS), choices=tuple(VERDICTS), confidence=scale
+            _csv(tmp_path, bench, RESPONDENTS), choices=tuple(VERDICTS), confidence=scale,
+            question_form="support",
         )
         report = quality_report(bench, resp, _spec(bench))
         a, b = report["respondents"]
@@ -289,6 +307,7 @@ class TestImport:
         result = CliRunner().invoke(cli, [
             "survey", "import", str(bench_path), "-r", str(_csv(tmp_path, bench, RESPONDENTS)),
             "-o", str(out), "--quality-checks", str(spec_path), "--exclude-respondent", "R_1",
+            "--question-form", "support",
         ])
         assert result.exit_code == 0, result.output
         assert "1 failed an attention check; repeat agreement 0.75" in result.output
@@ -305,6 +324,7 @@ class TestImport:
         result = CliRunner().invoke(cli, [
             "survey", "import", str(bench_path), "-r", str(_csv(tmp_path, bench, RESPONDENTS)),
             "-o", str(tmp_path / "m.json"), "--exclude-respondent", "R_9",
+            "--question-form", "support",
         ])
         assert result.exit_code == 2
         assert "R_9" in result.output
@@ -320,6 +340,7 @@ class TestImport:
         result = CliRunner().invoke(cli, [
             "survey", "export", str(bench_path), "-o", str(out), "--header-mode", "instructions",
             "--quality-checks", str(spec_path),
+            "--question-form", "support",
         ])
         assert result.exit_code == 0, result.output
         assert "Quality checks: 1 attention checks among the items, 1 items repeated" in (

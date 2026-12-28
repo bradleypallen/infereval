@@ -195,7 +195,7 @@ class TestMarkdownRendering:
         bench = Benchmark.load(STOP_SIGN_PATH)
         provider = ScriptedProvider(responses=["GOOD"] * 12)
         eta = evaluate(
-            bench, provider, config=EndorsementConfig(n_samples=1)
+            bench, provider, config=EndorsementConfig(n_samples=1, question_form="support")
         )
         return bench, eta
 
@@ -213,7 +213,7 @@ class TestMarkdownRendering:
         bench = Benchmark.model_validate(data)
         provider = ScriptedProvider(responses=["GOOD"] * 12)
         eta = evaluate(
-            bench, provider, config=EndorsementConfig(n_samples=1)
+            bench, provider, config=EndorsementConfig(n_samples=1, question_form="support")
         )
         return bench, eta
 
@@ -604,7 +604,9 @@ class TestReportCLI:
         # First produce an evaluation file via the test fixture pattern.
         bench = Benchmark.load(STOP_SIGN_PATH)
         provider = ScriptedProvider(responses=["GOOD"] * 12)
-        eta = evaluate(bench, provider, config=EndorsementConfig(n_samples=1))
+        eta = evaluate(
+            bench, provider, config=EndorsementConfig(n_samples=1, question_form="support")
+        )
         eta_path = tmp_path / "eta.json"
         eta.dump(eta_path)
 
@@ -642,7 +644,9 @@ class TestReportCLI:
 
         bench = Benchmark.load(STOP_SIGN_PATH)
         provider = ScriptedProvider(responses=["GOOD"] * 12)
-        eta = evaluate(bench, provider, config=EndorsementConfig(n_samples=1))
+        eta = evaluate(
+            bench, provider, config=EndorsementConfig(n_samples=1, question_form="support")
+        )
         eta_path = tmp_path / "eta.json"
         eta.dump(eta_path)
 
@@ -1028,7 +1032,9 @@ class TestNegativeFindingsRendering:
     def _bench_and_eta(self) -> tuple[Benchmark, object]:
         bench = Benchmark.load(STOP_SIGN_PATH)
         provider = ScriptedProvider(responses=["GOOD"] * 12)
-        eta = evaluate(bench, provider, config=EndorsementConfig(n_samples=1))
+        eta = evaluate(
+            bench, provider, config=EndorsementConfig(n_samples=1, question_form="support")
+        )
         return bench, eta
 
     def _multi_analyst_bench_and_eta(self) -> tuple[Benchmark, object]:
@@ -1039,7 +1045,9 @@ class TestNegativeFindingsRendering:
             it["analyst_verdicts"].append(it["analyst_verdicts"][0])
         bench = Benchmark.model_validate(data)
         provider = ScriptedProvider(responses=["GOOD"] * 12)
-        eta = evaluate(bench, provider, config=EndorsementConfig(n_samples=1))
+        eta = evaluate(
+            bench, provider, config=EndorsementConfig(n_samples=1, question_form="support")
+        )
         return bench, eta
 
     def test_no_artifacts_renders_nothing_to_scan(self) -> None:
@@ -1135,7 +1143,9 @@ class TestSuppressNegativesCLI:
 
         bench = Benchmark.load(STOP_SIGN_PATH)
         provider = ScriptedProvider(responses=["GOOD"] * 12)
-        eta = evaluate(bench, provider, config=EndorsementConfig(n_samples=1))
+        eta = evaluate(
+            bench, provider, config=EndorsementConfig(n_samples=1, question_form="support")
+        )
         eta_path = tmp_path / "eta.json"
         eta.dump(eta_path)
 
