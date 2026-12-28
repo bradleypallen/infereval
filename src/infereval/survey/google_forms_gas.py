@@ -36,6 +36,7 @@ from .render import (
     render_survey_question,
     sanitize_export_tag,
     strip_bold,
+    warn_support_wording_not_applied,
 )
 
 if TYPE_CHECKING:
@@ -205,6 +206,11 @@ def build_gas_script(
         question_form,
         next(iter(resolved_frame_ids), None),
     )
+    if question_form == "coherence":
+        warn_support_wording_not_applied(
+            benchmark, verification_prompt,
+            frame_id=next(iter(resolved_frame_ids), None), platform="google_forms",
+        )
 
     lines.append("  Logger.log('Form created:');")
     lines.append("  Logger.log(form.getPublishedUrl());")
