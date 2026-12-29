@@ -7,7 +7,7 @@ inferential-mastery attribution — not a measurement of mastery itself
 (see the Concepts page of the docs).
 """
 
-__version__ = "0.17.13"
+__version__ = "0.17.14"
 
 from .frame import DerivedFrame
 from .types import Bearer, Implication, Verdict
