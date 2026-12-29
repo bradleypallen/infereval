@@ -34,6 +34,8 @@ from infereval.report import (
     render_markdown,
 )
 
+from ..conftest import stable_sweep_summary
+
 #: Written by ``infereval structure -o`` of release 0.17.12 (commit
 #: d60420e) from :func:`_bench` and :func:`_eta` below. Not regenerated.
 WRITTEN_BY_0_17_12 = (
@@ -167,11 +169,16 @@ def _write_report_inputs(tmp_path: Path, *, clean: bool = False) -> list[str]:
         .model_dump_json(),
         encoding="utf-8",
     )
+    # The claims declare a sensitivity sweep; a declared check counts only
+    # when its artifact is supplied.
+    sweep_path = tmp_path / "sweep-summary.json"
+    sweep_path.write_text(json.dumps(stable_sweep_summary()), encoding="utf-8")
     return [
         "report",
         "--evaluation", str(eta_path),
         "--benchmark", str(bench_path),
         "--claims", str(claims_path),
+        "--sweep", str(sweep_path),
     ]
 
 
@@ -445,13 +452,23 @@ class TestReportRefusesAStructureFileWithoutChecks:
         assert "### Structural anomalies" not in result.output
         assert "Mastery claim defensible" in result.output
 
-    def test_report_without_a_structure_file_is_unaffected(
+    def test_report_without_a_structure_file_still_renders(
         self, tmp_path: Path
     ) -> None:
-        args = _write_report_inputs(tmp_path)
+        """The refusal is for a file that cannot be read, not for a file
+        that was not passed. The claims here declare the structural
+        check, so without its file the verdict is capped and says why."""
+        args = _write_report_inputs(tmp_path, clean=True)
         result = CliRunner().invoke(cli, args)
         assert result.exit_code == 0, result.output
         assert "Structural coherence checks** (R13): NOT SUPPLIED." in result.output
+        verdict_section = result.output.split("## 6. Summary verdict")[1]
+        assert "Mastery claim partially defensible" in verdict_section
+        assert (
+            "`structural_check_run` is marked True, but no structure report was "
+            "supplied (`--structure`): the check is declared and not shown."
+        ) in verdict_section
+        assert "`sensitivity_sweep_run` is marked True" not in verdict_section
 
 
 # ---- A file written by `structure -o` in 0.17.12 --------------------------

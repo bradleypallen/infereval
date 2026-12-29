@@ -19,15 +19,33 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import Any
 
 import pytest
 
+from infereval import report as _report
 from infereval.benchmark import Benchmark
 from infereval.report import (
     CompetingExplanationChecks,
     ConstructValidityClaims,
-    compute_verdict,
+    ReportVerdict,
 )
+
+from ..conftest import clean_structure_report, stable_sweep_summary
+
+
+def compute_verdict(claims: ConstructValidityClaims, **artifacts: Any) -> ReportVerdict:
+    """``infereval.report.compute_verdict`` with a clean structure report
+    and a stable sweep summary supplied unless the test passes its own.
+
+    Every claims helper in this module marks ``structural_check_run`` and
+    ``sensitivity_sweep_run``, and a check that is declared without its
+    artifact caps the verdict. These tests are about the retest, so the
+    other two checks are shown.
+    """
+    artifacts.setdefault("structure_report", clean_structure_report())
+    artifacts.setdefault("sweep_summary", stable_sweep_summary())
+    return _report.compute_verdict(claims, **artifacts)
 
 STOP_SIGN_PATH = (
     Path(__file__).parent.parent.parent / "examples" / "stop_sign" / "benchmark.json"
@@ -230,9 +248,15 @@ def test_not_asserted_no_downgrade() -> None:
     assert v.label == "defensible"
 
 
-def test_no_retest_artifact_no_downgrade() -> None:
+def test_a_declared_retest_with_no_artifact_is_capped_and_not_downgraded() -> None:
+    """With no retest result there is nothing to grade, so there is no
+    downgrade. The retest is declared and not shown, which caps the
+    verdict."""
     v = compute_verdict(_items_claims(), benchmark=_two_analyst_bench())
-    assert v.label == "defensible"
+    assert v.label == "partially_defensible"
+    (line,) = [r for r in v.rationale if "is declared and not shown" in r]
+    assert line.startswith("`test_retest_run` is marked True, but no retest result was supplied")
+    assert not [r for r in v.rationale if "Verdict lowered" in r]
 
 
 # ---- multi-interval: an undefined pair must not hide an unstable one ------
@@ -316,7 +340,7 @@ def test_ties_within_a_tier_go_to_the_largest_interval() -> None:
     """Two pairs of the same tier: the rationale names the later one,
     whatever the order of the list, though the earlier one has the
     lower κ and the higher flip rate."""
-    early = (60, MODERATE, 0.650, 0.200)
+    early = (60, MODERATE, 0.650, 0.190)
     late = (3600, MODERATE, 0.703, 0.148)
     for pairs in ((early, late), (late, early)):
         v = compute_verdict(
@@ -429,7 +453,7 @@ def test_an_unrecognised_stability_string_cannot_lift_the_undefined_cap(
 def test_a_missing_stability_string_cannot_lift_the_undefined_cap() -> None:
     artifact = _multi_of(
         _pair(0, _single(UNDEFINED, None)),
-        _pair(60, {"test_retest_kappa": 0.3, "flip_rate": 0.3}),
+        _pair(60, {"test_retest_kappa": 0.3, "flip_rate": 0.05}),
     )
     v = compute_verdict(
         _items_claims(), benchmark=_two_analyst_bench(), retest_result=artifact
@@ -445,7 +469,7 @@ def test_an_unrecognised_stability_string_is_capped_and_named() -> None:
     lowered further."""
     artifact = _multi_of(
         _pair(0, _single(STABLE, 1.0)),
-        _pair(60, _single(UNKNOWN, 0.3, 0.3)),
+        _pair(60, _single(UNKNOWN, 0.3, 0.05)),
     )
     v = compute_verdict(
         _items_claims(), benchmark=_two_analyst_bench(), retest_result=artifact
@@ -464,7 +488,7 @@ def test_an_unrecognised_stability_string_is_capped_in_a_single_interval_artifac
     v = compute_verdict(
         _items_claims(),
         benchmark=_two_analyst_bench(),
-        retest_result=_single(UNKNOWN, 0.3, 0.3),
+        retest_result=_single(UNKNOWN, 0.3, 0.05),
     )
     assert v.label == "partially_defensible"
     (line,) = _cap_lines(v.rationale)
@@ -715,3 +739,195 @@ def test_a_pair_whose_retest_record_is_not_an_object_is_capped(bad: object) -> N
             _items_claims(), benchmark=_two_analyst_bench(), retest_result=artifact
         )
         assert verdict.label == "partially_defensible"
+
+
+# ---- v0.17.14: the flip rate grades a pair as well as κ --------------------
+#
+# κ is computed only over items that got good or bad in both captures,
+# so a verdict that flips to or from abstain never enters it. A pair is
+# therefore also graded on its flip rate: moderately stable from 10% of
+# items flipped, substantively unstable from 20%. The worse of the two
+# grades is the pair's level.
+
+BUNDLED_RETESTS = STOP_SIGN_PATH.parents[2] / "experiments" / "results"
+
+
+def _lowered_line(rationale: list[str]) -> str:
+    (line,) = [r for r in rationale if r.startswith("Test-retest reliability is")]
+    return line
+
+
+@pytest.mark.parametrize(
+    "flip_rate, label",
+    [
+        (0.0, "defensible"),
+        (0.0999, "defensible"),
+        (0.10, "partially_defensible"),
+        (3 / 30, "partially_defensible"),
+        (0.1999, "partially_defensible"),
+        (0.20, "not_defensible"),
+        (0.25, "not_defensible"),
+    ],
+)
+def test_flip_rate_lowers_a_pair_that_kappa_grades_stable(flip_rate: float, label: str) -> None:
+    v = compute_verdict(
+        _items_claims(),
+        benchmark=_two_analyst_bench(),
+        retest_result=_single(STABLE, 1.0, flip_rate),
+    )
+    assert v.label == label
+
+
+def test_the_rationale_names_the_flip_rate_and_its_threshold() -> None:
+    moderate = compute_verdict(
+        _items_claims(),
+        benchmark=_two_analyst_bench(),
+        retest_result=_single(STABLE, 1.0, 4 / 30),
+    )
+    assert _lowered_line(moderate.rationale).startswith(
+        "Test-retest reliability is moderately stable (κ = +1.000, 13.3% of items "
+        "flipped, at or above the 10% flip-rate threshold): "
+    )
+    assert "Verdict lowered from defensible to partially_defensible (one tier)." in (
+        _lowered_line(moderate.rationale)
+    )
+    unstable = compute_verdict(
+        _items_claims(),
+        benchmark=_two_analyst_bench(),
+        retest_result=_single(STABLE, 1.0, 0.25),
+    )
+    assert _lowered_line(unstable.rationale).startswith(
+        "Test-retest reliability is substantively unstable (κ = +1.000, 25.0% of items "
+        "flipped, at or above the 20% flip-rate threshold): "
+    )
+
+
+def test_a_pair_graded_on_kappa_reads_as_before() -> None:
+    """Where κ sets the level, or sets the same level as the flip rate,
+    the rationale line is the one written before the flip-rate grade."""
+    v = compute_verdict(
+        _items_claims(),
+        benchmark=_two_analyst_bench(),
+        retest_result=_single(MODERATE, 0.703, 0.148),
+    )
+    assert _lowered_line(v.rationale).startswith(
+        "Test-retest reliability is moderately stable (κ = +0.703, 14.8% of items flipped): "
+    )
+
+
+def test_flip_rate_can_set_a_worse_level_than_kappa() -> None:
+    v = compute_verdict(
+        _items_claims(),
+        benchmark=_two_analyst_bench(),
+        retest_result=_single(MODERATE, 0.650, 0.30),
+    )
+    assert v.label == "not_defensible"
+    assert "30.0% of items flipped, at or above the 20% flip-rate threshold" in (
+        _lowered_line(v.rationale)
+    )
+
+
+def test_undefined_kappa_with_flips_is_capped_and_lowered() -> None:
+    """Before, such a pair was only capped: κ could not be computed, so
+    there was nothing to grade, although half the verdicts had changed."""
+    quiet = compute_verdict(
+        _items_claims(),
+        benchmark=_two_analyst_bench(),
+        retest_result=_single(UNDEFINED, None, 0.05),
+    )
+    assert quiet.label == "partially_defensible"
+    assert not [r for r in quiet.rationale if r.startswith("Test-retest reliability is")]
+    v = compute_verdict(
+        _items_claims(),
+        benchmark=_two_analyst_bench(),
+        retest_result=_single(UNDEFINED, None, 0.5),
+    )
+    assert v.label == "not_defensible"
+    assert len(_cap_lines(v.rationale)) == 1
+    assert _lowered_line(v.rationale).startswith(
+        "Test-retest reliability is substantively unstable (κ undefined, 50.0% of items "
+        "flipped, at or above the 20% flip-rate threshold): "
+    )
+
+
+def test_multi_interval_names_the_pair_the_flip_rate_lowers() -> None:
+    artifact = _multi((21, UNDEFINED, None, 0.5), (3714, STABLE, 1.0, 0.0))
+    v = compute_verdict(_items_claims(), benchmark=_two_analyst_bench(), retest_result=artifact)
+    assert v.label == "not_defensible"
+    assert _lowered_line(v.rationale).startswith(
+        "Test-retest reliability is substantively unstable at interval 21s "
+        "(worst pair; κ undefined, 50.0% of items flipped"
+    )
+
+
+def test_flip_rate_is_not_read_unless_the_retest_is_asserted() -> None:
+    v = compute_verdict(
+        _items_claims(retest_asserted=False),
+        benchmark=_two_analyst_bench(),
+        retest_result=_single(STABLE, 1.0, 0.5),
+    )
+    assert v.label == "defensible"
+
+
+def test_a_record_with_no_readable_flip_rate_is_graded_on_kappa_only() -> None:
+    record = _single(STABLE, 1.0)
+    for flip_rate in (None, "25%", True):
+        record["flip_rate"] = flip_rate
+        v = compute_verdict(_items_claims(), benchmark=_two_analyst_bench(), retest_result=record)
+        assert v.label == "defensible"
+
+
+def test_a_bundled_capture_that_changed_half_its_verdicts_is_not_defensible() -> None:
+    """The file that showed the gap: 2 of 4 verdicts changed 21 seconds
+    apart and 1 of 4 a day and a half later, κ is undefined on both
+    pairs, and the verdict was only capped. Both pairs are now
+    substantively unstable by flip rate; the rationale names the later
+    one, as ties go to the largest interval."""
+    path = BUNDLED_RETESTS / "stop_sign" / "retest" / "qwen3-max-intrinsic-multi-retest.json"
+    artifact = json.loads(path.read_text())
+    assert [(p["interval_s"], p["retest"]["flip_rate"]) for p in artifact["pairs"]] == [
+        (21, 0.5), (3714, 0.0), (126737, 0.25),
+    ]
+    v = compute_verdict(_items_claims(), benchmark=_two_analyst_bench(), retest_result=artifact)
+    assert v.label == "not_defensible"
+    assert _lowered_line(v.rationale).startswith(
+        "Test-retest reliability is substantively unstable at interval 126737s "
+        "(worst pair; κ undefined, 25.0% of items flipped"
+    )
+
+
+def test_the_report_sections_show_the_flip_rate_grade() -> None:
+    """Sections 2, 4 and 4b must not call a pair stable that the verdict
+    lowers for its flip rate."""
+    from infereval.evaluation import EndorsementConfig, evaluate
+    from infereval.providers.mock import ScriptedProvider
+    from infereval.report import collect_negative_findings, render_markdown
+
+    bench = _two_analyst_bench()
+    eta = evaluate(
+        bench,
+        ScriptedProvider(responses=["GOOD"] * len(bench.items)),
+        config=EndorsementConfig(n_samples=1, question_form="support"),
+    )
+    artifact = _multi((60, STABLE, 1.0, 0.0), (3600, STABLE, 1.0, 0.25))
+    md = render_markdown(
+        evaluation=eta,
+        benchmark=bench,
+        claims=_items_claims(),
+        structure_report=clean_structure_report(),
+        sweep_summary=stable_sweep_summary(),
+        retest_result=artifact,
+    )
+    assert "| substantively unstable (by flip rate) |" in md
+    assert (
+        "**Overall verdict**: substantively unstable (by flip rate) "
+        "(worst-case across 2 intervals; driven by interval 3600s)."
+    ) in md
+    assert (
+        "[graded substantively unstable by flip rate: 25.0% of items flipped, "
+        "at or above the 20% flip-rate threshold]"
+    ) in md
+    findings = collect_negative_findings(retest_result=artifact)
+    assert any("at interval 3600s" in f.summary for f in findings)
+    assert not any("at interval 60s" in f.summary for f in findings)
+    assert "Mastery claim NOT defensible" in md.split("## 6. Summary verdict")[1]

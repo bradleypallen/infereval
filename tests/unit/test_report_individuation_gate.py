@@ -19,7 +19,9 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import Any
 
+from infereval import report as _report
 from infereval.benchmark import Benchmark
 from infereval.endorsement import EndorsementConfig
 from infereval.evaluation import evaluate
@@ -27,9 +29,24 @@ from infereval.providers.mock import ScriptedProvider
 from infereval.report import (
     CompetingExplanationChecks,
     ConstructValidityClaims,
-    compute_verdict,
+    ReportVerdict,
     render_markdown,
 )
+
+from ..conftest import clean_structure_report, stable_retest_result, stable_sweep_summary
+
+
+def compute_verdict(claims: ConstructValidityClaims, **artifacts: Any) -> ReportVerdict:
+    """``infereval.report.compute_verdict`` with the three artifacts the
+    claims in this module declare supplied unless the test passes its own:
+    a clean structure report, a stable sweep summary and a stable retest
+    result. A check that is declared without its artifact caps the
+    verdict, and these tests are about the identity criterion.
+    """
+    artifacts.setdefault("structure_report", clean_structure_report())
+    artifacts.setdefault("sweep_summary", stable_sweep_summary())
+    artifacts.setdefault("retest_result", stable_retest_result())
+    return _report.compute_verdict(claims, **artifacts)
 
 STOP_SIGN_PATH = Path(__file__).parent.parent.parent / "examples" / "stop_sign" / "benchmark.json"
 

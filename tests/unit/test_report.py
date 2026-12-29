@@ -18,6 +18,8 @@ from infereval.report import (
     render_markdown,
 )
 
+from ..conftest import clean_structure_report, stable_retest_result, stable_sweep_summary
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 STOP_SIGN_PATH = REPO_ROOT / "examples" / "stop_sign" / "benchmark.json"
 
@@ -92,8 +94,59 @@ class TestComputeVerdict:
             structural_check_run=True,
             sensitivity_sweep_run=True,
         )
-        v = compute_verdict(claims)
+        v = compute_verdict(
+            claims,
+            structure_report=clean_structure_report(),
+            sweep_summary=stable_sweep_summary(),
+        )
         assert v.label == "defensible"
+
+    def test_checks_declared_without_their_artifacts_are_capped(self) -> None:
+        """Marking a check as run is a declaration. The structure report
+        and the sweep summary are what show it."""
+        claims = _minimal_claims(
+            scope="items_in_benchmark",
+            structural_check_run=True,
+            sensitivity_sweep_run=True,
+        )
+        nothing = compute_verdict(claims)
+        assert nothing.label == "partially_defensible"
+        assert sum("is declared and not shown" in r for r in nothing.rationale) == 2
+        only_structure = compute_verdict(claims, structure_report=clean_structure_report())
+        assert only_structure.label == "partially_defensible"
+        (line,) = [r for r in only_structure.rationale if "is declared and not shown" in r]
+        assert line.startswith(
+            "`sensitivity_sweep_run` is marked True, but no sweep summary was supplied (`--sweep`)"
+        )
+
+    def test_a_declared_retest_without_its_artifact_is_capped(self) -> None:
+        claims = _minimal_claims(
+            scope="items_in_benchmark",
+            structural_check_run=True,
+            sensitivity_sweep_run=True,
+            test_retest_run=True,
+        )
+        shown = {
+            "structure_report": clean_structure_report(),
+            "sweep_summary": stable_sweep_summary(),
+        }
+        v = compute_verdict(claims, **shown)
+        assert v.label == "partially_defensible"
+        (line,) = [r for r in v.rationale if "is declared and not shown" in r]
+        assert "`test_retest_run` is marked True, but no retest result was supplied" in line
+        assert compute_verdict(
+            claims, retest_result=stable_retest_result(), **shown
+        ).label == "defensible"
+
+    def test_a_cap_for_a_missing_artifact_does_not_lift_not_defensible(self) -> None:
+        claims = _minimal_claims(scope="domain_D_as_sampled", structural_check_run=True)
+        assert compute_verdict(claims).label == "not_defensible"
+
+    def test_an_undeclared_check_needs_no_artifact(self) -> None:
+        """The cap is for a declaration without evidence; a check that is
+        not marked as run is counted as missing, as before."""
+        v = compute_verdict(_minimal_claims(scope="items_in_benchmark"))
+        assert not [r for r in v.rationale if "is declared and not shown" in r]
 
     def test_some_required_missing_yields_partial(self) -> None:
         claims = _minimal_claims(
@@ -184,7 +237,13 @@ class TestComputeVerdict:
                 }
             },
         )
-        assert compute_verdict(claims).label == "defensible"
+        assert compute_verdict(claims).label == "partially_defensible"
+        assert compute_verdict(
+            claims,
+            structure_report=clean_structure_report(),
+            sweep_summary=stable_sweep_summary(),
+            retest_result=stable_retest_result(),
+        ).label == "defensible"
 
 
 # ---- Markdown rendering ---------------------------------------------------
@@ -244,6 +303,7 @@ class TestMarkdownRendering:
         footer = md.strip().splitlines()[-1]
         assert "from the claims file, the benchmark" in footer
         assert "any supplied structure or retest artifact" in footer
+        assert "whether the artifact of each declared check was supplied" in footer
         assert "from the claims file;" not in md
 
     def test_report_lists_unaddressed_checks(self) -> None:
@@ -290,6 +350,8 @@ class TestMarkdownRendering:
                 structural_check_run=True,
                 sensitivity_sweep_run=True,
             ),
+            structure_report=clean_structure_report(),
+            sweep_summary=stable_sweep_summary(),
         )
         assert "✅" in md
         assert "defensible" in md.lower()
@@ -932,8 +994,9 @@ class TestComputeVerdictAuditCaps:
             sensitivity_sweep_run=True,
         )
         v = compute_verdict(claims)  # no artifacts
-        assert v.label == "defensible"
+        assert v.label == "partially_defensible"
         assert any("unaudited" in r.lower() for r in v.rationale)
+        assert sum("is declared and not shown" in r for r in v.rationale) == 2
 
     def test_structural_anomaly_caps_at_partially(self) -> None:
         claims = _minimal_claims(
@@ -960,7 +1023,7 @@ class TestComputeVerdictAuditCaps:
         )
         sr = {"checks": [{"name": "rsr_role_consistency", "anomalies": []}]}
         # No benchmark supplied → m<2 cap doesn't activate either.
-        v = compute_verdict(claims, structure_report=sr)
+        v = compute_verdict(claims, structure_report=sr, sweep_summary=stable_sweep_summary())
         assert v.label == "defensible"
 
     def test_single_analyst_benchmark_caps_at_partially(self) -> None:
@@ -985,7 +1048,12 @@ class TestComputeVerdictAuditCaps:
         for it in data["items"]:
             it["analyst_verdicts"].append(it["analyst_verdicts"][0])
         bench = Benchmark.model_validate(data)
-        v = compute_verdict(claims, benchmark=bench)
+        v = compute_verdict(
+            claims,
+            benchmark=bench,
+            structure_report=clean_structure_report(),
+            sweep_summary=stable_sweep_summary(),
+        )
         assert v.label == "defensible"
         assert "m=2" in v.one_liner
 
@@ -1021,7 +1089,13 @@ class TestComputeVerdictAuditCaps:
             },
         )
         bench = Benchmark.load(STOP_SIGN_PATH)  # m=1
-        v = compute_verdict(claims, benchmark=bench)
+        v = compute_verdict(
+            claims,
+            benchmark=bench,
+            structure_report=clean_structure_report(),
+            sweep_summary=stable_sweep_summary(),
+            retest_result=stable_retest_result(),
+        )
         # No cap (m<2 only matters at items_in_benchmark); defensible.
         assert v.label == "defensible"
 
@@ -1124,6 +1198,8 @@ class TestNegativeFindingsRendering:
             claims=_minimal_claims(
                 structural_check_run=True, sensitivity_sweep_run=True
             ),
+            structure_report=clean_structure_report(),
+            sweep_summary=stable_sweep_summary(),
             suppress_negatives=True,
         )
         # Verdict body says "downgraded one tier"

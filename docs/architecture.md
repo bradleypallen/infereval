@@ -118,8 +118,9 @@ the self-report booleans — structural anomalies and, at
 `items_in_benchmark` scope, `m<2` panels cap the verdict at
 `partially_defensible` per the v0.5.3 audit-cap rules, and since v0.17.12
 an unstable retest lowers it when the claims mark `test_retest_run`. The
-sweep summary and the model fit are shown in the report and do not change
-the verdict.
+sweep summary and the model fit are shown in the report, and what they
+contain does not change the verdict. A check marked as run counts toward
+`defensible` only when its artifact is supplied.
 
 ## What this diagram doesn't show
 

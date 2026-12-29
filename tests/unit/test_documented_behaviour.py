@@ -41,6 +41,8 @@ from infereval.retest import RetestResult
 from infereval.structure import run_all_checks
 from infereval.types import Verdict
 
+from ..conftest import clean_structure_report, stable_sweep_summary
+
 # ---- Fixtures -------------------------------------------------------------
 
 
@@ -171,10 +173,23 @@ class TestReportVerdict:
             "not_defensible",
         )
 
-    def test_sweep_and_model_fit_are_not_inputs(self) -> None:
+    def test_the_model_fit_is_not_an_input_and_the_sweep_only_by_its_presence(self) -> None:
         params = list(inspect.signature(compute_verdict).parameters)
-        assert {"claims", "structure_report", "benchmark", "retest_result"} <= set(params)
-        assert not [p for p in params if "sweep" in p or "model" in p]
+        assert {
+            "claims", "structure_report", "benchmark", "retest_result", "sweep_summary",
+        } <= set(params)
+        assert not [p for p in params if "model" in p]
+        # What the sweep found does not move the verdict; whether a
+        # declared sweep was supplied does.
+        shown = {"structure_report": clean_structure_report()}
+        stable = compute_verdict(_claims(), sweep_summary=stable_sweep_summary(), **shown)
+        unstable = compute_verdict(
+            _claims(), sweep_summary={"stability_verdict": "varies substantively"}, **shown
+        )
+        absent = compute_verdict(_claims(), **shown)
+        assert stable.label == unstable.label == "defensible"
+        assert stable.rationale == unstable.rationale
+        assert absent.label == "partially_defensible"
 
     def test_unstable_sweep_and_null_model_fit_leave_the_verdict_alone(self) -> None:
         bench = _bench()
@@ -195,12 +210,20 @@ class TestReportVerdict:
             for f in collect_negative_findings(sweep_summary=sweep, model_fit=model_fit)
         }
         assert sources == {"sweep", "model_fit"}
-        # ... and the verdict section is the same with and without them.
-        plain = render_markdown(evaluation=eta, benchmark=bench, claims=_claims())
+        # ... and the verdict section is the same as with a stable sweep
+        # and no model fit.
+        plain = render_markdown(
+            evaluation=eta,
+            benchmark=bench,
+            claims=_claims(),
+            structure_report=clean_structure_report(),
+            sweep_summary=stable_sweep_summary(),
+        )
         with_both = render_markdown(
             evaluation=eta,
             benchmark=bench,
             claims=_claims(),
+            structure_report=clean_structure_report(),
             sweep_summary=sweep,
             model_fit=model_fit,
         )
@@ -235,12 +258,15 @@ def _retest(kappa: float, n_disagreements: int) -> RetestResult:
     )
 
 
-def test_retest_stability_verdict_is_graded_on_kappa_alone() -> None:
-    # Same κ, flip rates of 1% and 40%: the grade is the same.
-    few_flips = _retest(0.85, 1).stability_verdict
-    many_flips = _retest(0.85, 40).stability_verdict
-    assert few_flips.startswith("test-retest reliability is stable")
-    assert many_flips.startswith("test-retest reliability is stable")
+def test_retest_stability_verdict_takes_the_worse_of_kappa_and_flip_rate() -> None:
+    # Same κ, graded stable on its own; the flip rate sets the level
+    # from 10% (moderately stable) and from 20% (substantively unstable).
+    assert _retest(0.85, 1).stability_verdict.startswith("test-retest reliability is stable")
+    assert _retest(0.85, 9).stability_verdict.startswith("test-retest reliability is stable")
+    assert "moderately stable" in _retest(0.85, 10).stability_verdict
+    assert "moderately stable" in _retest(0.85, 19).stability_verdict
+    assert "substantively unstable" in _retest(0.85, 20).stability_verdict
+    assert "at or above the 20% flip-rate threshold" in _retest(0.85, 20).stability_verdict
     # No flips at all does not rescue a κ below the cutoffs.
     assert "moderately stable" in _retest(0.79, 0).stability_verdict
     assert "substantively unstable" in _retest(0.59, 0).stability_verdict

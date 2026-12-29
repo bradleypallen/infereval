@@ -3,9 +3,10 @@
 Within-model analog of κ_F* (the inter-analyst peer baseline): how much
 of the measured model-vs-analyst agreement is shared across replications
 of the same evaluation, vs. how much is run-specific noise. When the
-claims file marks ``test_retest_run``, a moderately stable test-retest
-κ lowers the construct-validity verdict one tier and a substantively
-unstable one gives ``not_defensible``; an undefined κ caps it at
+claims file marks ``test_retest_run``, a moderately stable retest
+lowers the construct-validity verdict one tier and a substantively
+unstable one gives ``not_defensible`` (a pair is graded on κ and on
+its flip rate, and the worse grade is its level); an undefined κ caps it at
 ``partially_defensible`` (the same "ran but didn't pass" audit-cap
 pattern applied for structural anomalies and m<2).
 
@@ -53,6 +54,35 @@ log = logging.getLogger(__name__)
 # benchmark.json and evaluation.json). Bumps only on breaking changes
 # to the artifact's content shape.
 SCHEMA_VERSION: Literal["1.0"] = "1.0"
+
+#: κ cut-offs of the stability grade: stable at or above the first,
+#: moderately stable at or above the second, substantively unstable below.
+KAPPA_STABLE: float = 0.8
+KAPPA_MODERATE: float = 0.6
+
+#: Flip-rate cut-offs of the stability grade (v0.17.14): the share of
+#: items whose verdict changed between the two captures. A pair is
+#: moderately stable at or above the first and substantively unstable at
+#: or above the second, whatever its κ. κ is computed only over items
+#: that got ``good`` or ``bad`` in both captures, so a verdict that flips
+#: to or from ``abstain`` does not enter it; the flip rate counts every
+#: change. For a ``good``/``bad`` column that is evenly split, κ of 0.8
+#: and 0.6 correspond to 10% and 20% of the items flipping.
+FLIP_RATE_MODERATE: float = 0.10
+FLIP_RATE_UNSTABLE: float = 0.20
+
+StabilityLevel = Literal["stable", "moderately stable", "substantively unstable"]
+
+
+def flip_rate_level(flip_rate: float) -> StabilityLevel:
+    """The stability level a flip rate gives on its own."""
+    # The tolerance keeps a rate that is a threshold in exact arithmetic
+    # (3 of 30 items) from falling just below it in floating point.
+    if flip_rate >= FLIP_RATE_UNSTABLE - 1e-12:
+        return "substantively unstable"
+    if flip_rate >= FLIP_RATE_MODERATE - 1e-12:
+        return "moderately stable"
+    return "stable"
 
 
 class RetestConfigMismatchError(ValueError):
@@ -160,19 +190,30 @@ class RetestResult:
     def stability_verdict(self) -> str:
         """Single-sentence assessment of test-retest reliability.
 
-        Ladder mirrors :attr:`infereval.sweep.SweepResult.stability_verdict`:
+        The pair is graded on κ and on its flip rate, and the worse of
+        the two is its level (the flip-rate grade dates from v0.17.14):
 
-        - ``kappa >= 0.8`` -> "stable; verdict-flip rate F%."
-        - ``0.6 <= kappa < 0.8`` -> "moderately stable; F% of items flipped."
-        - ``kappa < 0.6`` -> "substantively unstable; F% flipped — model
-          output for this benchmark is not reliable enough for the
-          headline κ_C to be interpreted as signal."
+        - ``kappa >= 0.8`` and under 10% of items flipped -> "stable;
+          verdict-flip rate F%."
+        - ``0.6 <= kappa < 0.8``, or 10% or more flipped ->
+          "moderately stable; F% of items flipped."
+        - ``kappa < 0.6``, or 20% or more flipped -> "substantively
+          unstable; F% flipped — model output for this benchmark is not
+          reliable enough for the headline κ_C to be interpreted as
+          signal."
+
+        When the flip rate decides the level, the sentence says so and
+        names the threshold. κ is computed only over items that got
+        ``good`` or ``bad`` in both captures, so a verdict that flips to
+        or from ``abstain`` reaches the level only through the flip rate.
 
         When ``test_retest_kappa`` is ``None`` (degenerate p_e on the
-        retest comparison column), reports an explicit "undefined"
-        message rather than a verdict; consumers (notably
-        :func:`infereval.report.compute_verdict`) should treat
-        ``None`` as not-passing for audit-cap purposes.
+        retest comparison column) and the flip rate is under 10%,
+        reports an explicit "undefined" message rather than a verdict;
+        consumers (notably :func:`infereval.report.compute_verdict`)
+        should treat ``None`` as not-passing for audit-cap purposes.
+        With a flip rate at or above a threshold, the sentence gives the
+        level the flip rate sets and says that κ is undefined.
         """
         k = self.test_retest_kappa
         flip_pct = self.flip_rate * 100
@@ -185,18 +226,50 @@ class RetestResult:
             if self.identity_criterion is not None
             else ""
         )
+        by_flips = flip_rate_level(self.flip_rate)
+        threshold_pct = (
+            FLIP_RATE_UNSTABLE if by_flips == "substantively unstable" else FLIP_RATE_MODERATE
+        ) * 100
+        flip_basis = (
+            f"{flip_pct:.1f}% of items flipped between runs, which is at or "
+            f"above the {threshold_pct:.0f}% flip-rate threshold"
+        )
+        signal_clause = (
+            " — model output for this benchmark is not reliable enough for "
+            "the headline κ_C to be interpreted as signal."
+            if by_flips == "substantively unstable"
+            else "."
+        )
         if k is None:
+            if by_flips == "stable":
+                return (
+                    f"test-retest κ is undefined on this comparison "
+                    f"(degenerate agreement structure); reliability cannot be "
+                    f"assessed from this run pair{crit_clause}"
+                )
             return (
-                f"test-retest κ is undefined on this comparison "
-                f"(degenerate agreement structure); reliability cannot be "
-                f"assessed from this run pair{crit_clause}"
+                f"test-retest reliability is {by_flips}{crit_clause}: κ is "
+                f"undefined on this comparison (degenerate agreement "
+                f"structure), and {flip_basis}{signal_clause}"
             )
-        if k >= 0.8:
+        by_kappa: StabilityLevel = (
+            "stable" if k >= KAPPA_STABLE
+            else "moderately stable" if k >= KAPPA_MODERATE
+            else "substantively unstable"
+        )
+        order = ("stable", "moderately stable", "substantively unstable")
+        if order.index(by_flips) > order.index(by_kappa):
+            # The flip rate sets a worse level than κ does.
+            return (
+                f"test-retest reliability is {by_flips}{crit_clause} "
+                f"(κ = {k:+.3f}); {flip_basis}{signal_clause}"
+            )
+        if k >= KAPPA_STABLE:
             return (
                 f"test-retest reliability is stable{crit_clause} "
                 f"(κ = {k:+.3f}); verdict-flip rate {flip_pct:.1f}%."
             )
-        if k >= 0.6:
+        if k >= KAPPA_MODERATE:
             return (
                 f"test-retest reliability is moderately stable{crit_clause} "
                 f"(κ = {k:+.3f}); {flip_pct:.1f}% of items flipped between runs."
@@ -636,6 +709,10 @@ def multi_interval_retest_result_to_dict(
 
 
 __all__ = [
+    "FLIP_RATE_MODERATE",
+    "FLIP_RATE_UNSTABLE",
+    "KAPPA_MODERATE",
+    "KAPPA_STABLE",
     "SCHEMA_VERSION",
     "FlippedItem",
     "IntervalPair",
@@ -645,6 +722,7 @@ __all__ = [
     "RetestResult",
     "compute_interval_s",
     "compute_retest",
+    "flip_rate_level",
     "multi_interval_retest_result_to_dict",
     "retest_result_to_dict",
 ]

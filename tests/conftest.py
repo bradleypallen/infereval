@@ -164,3 +164,41 @@ def build_evaluation(
         ),
         items=items,
     )
+
+
+# ---- Artifacts that show a declared check ---------------------------------
+#
+# A check that is marked as run counts toward a "defensible" verdict only
+# when the artifact that shows it is supplied. Tests about something else
+# pass these, so the verdict under test is not capped for that reason.
+
+
+def clean_structure_report() -> dict[str, object]:
+    """A structure report with no anomalies."""
+    return {
+        "total_anomalies": 0,
+        "checks": [{"name": "rsr_role_consistency", "anomalies": []}],
+    }
+
+
+def stable_sweep_summary() -> dict[str, object]:
+    """A sweep summary as ``infereval sweep`` writes it for a stable sweep."""
+    return {
+        "parameter": "tie_break",
+        "kappa_c_range": 0.0,
+        "stability_verdict": "κ_C range = 0.000; agreement is stable across the sweep range.",
+        "rows": [],
+    }
+
+
+def stable_retest_result() -> dict[str, object]:
+    """A single-interval retest result as ``infereval retest`` writes it
+    for two captures that agree."""
+    return {
+        "stability_verdict": (
+            "test-retest reliability is stable (κ = +1.000); verdict-flip rate 0.0%."
+        ),
+        "test_retest_kappa": 1.0,
+        "flip_rate": 0.0,
+        "flipped_items": [],
+    }
