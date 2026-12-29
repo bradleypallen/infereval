@@ -36,6 +36,8 @@ from infereval.structure import (
     structural_report_to_dict,
 )
 
+from ..conftest import stable_sweep_summary
+
 
 def _bench() -> Benchmark:
     """Two analysts, one target: a base inference and a declared defeater."""
@@ -607,6 +609,10 @@ class TestStructureFileFeedsReport:
             .model_dump_json(),
             encoding="utf-8",
         )
+        # The claims declare a sensitivity sweep too; a declared check
+        # counts only when its artifact is supplied.
+        sweep_path = tmp_path / "sweep-summary.json"
+        sweep_path.write_text(json.dumps(stable_sweep_summary()), encoding="utf-8")
         report_path = tmp_path / "report.md"
         result = CliRunner().invoke(cli, [
             "report",
@@ -614,6 +620,7 @@ class TestStructureFileFeedsReport:
             "--benchmark", str(tmp_path / "bench.json"),
             "--claims", str(claims_path),
             "--structure", str(structure_path),
+            "--sweep", str(sweep_path),
             "-o", str(report_path),
         ])
         assert result.exit_code == 0, result.output

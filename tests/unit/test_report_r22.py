@@ -22,7 +22,9 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import Any
 
+from infereval import report as _report
 from infereval.benchmark import Benchmark
 from infereval.endorsement import EndorsementConfig
 from infereval.evaluation import evaluate
@@ -30,10 +32,26 @@ from infereval.providers.mock import ScriptedProvider
 from infereval.report import (
     CompetingExplanationChecks,
     ConstructValidityClaims,
+    ReportVerdict,
     collect_negative_findings,
-    compute_verdict,
     render_markdown,
 )
+
+from ..conftest import clean_structure_report, stable_sweep_summary
+
+
+def compute_verdict(claims: ConstructValidityClaims, **artifacts: Any) -> ReportVerdict:
+    """``infereval.report.compute_verdict`` with a clean structure report
+    and a stable sweep summary supplied unless the test passes its own.
+
+    The claims in this module mark ``structural_check_run`` and
+    ``sensitivity_sweep_run``, and a check that is declared without its
+    artifact caps the verdict. These tests are about the retest, so the
+    other two checks are shown.
+    """
+    artifacts.setdefault("structure_report", clean_structure_report())
+    artifacts.setdefault("sweep_summary", stable_sweep_summary())
+    return _report.compute_verdict(claims, **artifacts)
 
 STOP_SIGN_PATH = Path(__file__).parent.parent.parent / "examples" / "stop_sign" / "benchmark.json"
 
@@ -87,7 +105,7 @@ def test_test_retest_run_NOT_required_at_items_in_benchmark() -> None:  # noqa: 
             # test_retest_run omitted on purpose
         ),
     )
-    # No artifacts supplied -> verdict should still be defensible at this scope
+    # No retest result supplied, and none is needed at this scope.
     v = compute_verdict(claims)
     assert v.label == "defensible"
 

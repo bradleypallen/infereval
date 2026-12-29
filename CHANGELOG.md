@@ -8,6 +8,38 @@ with the additional commitment that the benchmark and evaluation JSON
 schemas are versioned independently (`schema_version: "1.0"`) and promised
 stable from 1.0 onward, regardless of the framework version.
 
+## [0.17.14] — 2026-12-28
+
+**Two rules of the report's verdict are tightened. A check the claims file marks as run counts toward `defensible` only when the file that shows it is supplied, and a retest is graded on its flip rate as well as on κ.** A patch release with no default changes: every prompt sent and every evaluation written is as in 0.17.13. `infereval report` gives a lower verdict in two cases: a claims file that marks `structural_check_run`, `sensitivity_sweep_run` or `test_retest_run` with no `--structure`, `--sweep` or `--retest` file, and a retest in which 10% or more of the items flipped. `infereval retest` writes the combined level into its stability sentence.
+
+### Changed — a declared check needs its artifact
+
+- `compute_verdict` took the ten competing-explanation flags of the claims file at face value. A claims file that marked every required check True could get `defensible` from `infereval report --evaluation ... --benchmark ... --claims ...` alone, with no structure report, sweep summary or retest result to show that a check had been run.
+- Three of the flags have an artifact that `report` is given: `structural_check_run` (`--structure`), `sensitivity_sweep_run` (`--sweep`) and `test_retest_run` (`--retest`). When one of them is marked True and its file is not supplied, the verdict is now capped at `partially_defensible`, and the rationale names the flag and the option that supplies the file. This is a fifth audit cap beside the four existing ones. Marking a flag is a declaration; the file is what shows the check was run.
+- For the sweep only the presence of the summary counts. What the sweep found still does not change the verdict, and the model fit plays no part in it.
+- The other seven flags (`paraphrase_sweep_run`, `cross_panel_check_run`, `independent_reference_panel_used`, `held_out_items_used`, `training_data_separation_verified`, `cross_domain_comparison_run`, `replication_attempted`) have no artifact that `compute_verdict` reads. For them the declaration is still all there is.
+- The cap is applied before the retest downgrade, as the other caps are. A claims file that is otherwise defensible, with one declared file missing and a moderately stable retest, comes out `not_defensible`: capped, then lowered one tier.
+- `compute_verdict` gains the keyword argument `sweep_summary` (default `None`), and `render_markdown` passes it. From Python, `compute_verdict(claims)` with no artifacts is now capped for each of the three flags the claims mark; before, it returned the claims-only verdict with a "verdict computed unaudited" line. That line is reworded, and the report footer names the new input.
+- Unchanged: when each declared check that has an artifact is given its file, the verdict label is the one 0.17.13 gave. A claims file that marks none of the three flags is unaffected.
+- `tests/unit/test_report.py` and `test_report_structure_checks.py` cover the cap. `tests/conftest.py` gains `clean_structure_report()`, `stable_sweep_summary()` and `stable_retest_result()` for tests that declare a check and need its artifact.
+
+### Changed — a retest is graded on its flip rate as well as on κ
+
+- The stability level came from κ alone: stable at κ ≥ 0.8, moderately stable at κ ≥ 0.6, substantively unstable below. κ is computed only over items that got `good` or `bad` in both captures, so a verdict that flipped to or from `abstain` never entered it, and a pair whose κ was undefined was capped and never lowered, however many of its verdicts had changed.
+- A pair is now graded on its flip rate as well, the share of items whose verdict changed between the two captures: moderately stable from 10%, substantively unstable from 20%. The worse of the two grades is its level. The κ cut-offs are unchanged. For a `good`/`bad` column that is evenly split, κ of 0.8 and 0.6 correspond to 10% and 20% of the items flipping.
+- `infereval retest` writes the combined level into `stability_verdict`. When the flip rate sets the level, the sentence says so and names the threshold. When κ sets it, the sentence is the one 0.17.13 wrote. A pair with undefined κ and under 10% of items flipped still reads "undefined". The file format is unchanged: no field is added.
+- `infereval report` grades the recorded `flip_rate` itself, so a retest file written by an earlier version is held to the same rule. Sections 2, 4 and 4b mark a level set this way as "by flip rate", so they show the grade the verdict uses.
+- In the verdict, with `test_retest_run` marked True, a pair that the flip rate grades moderately stable lowers the verdict one tier, and one it grades substantively unstable gives `not_defensible`. A pair with undefined κ keeps its cap and is now also lowered when its flip rate reaches a threshold. So is a record whose stability string is not recognised, which was only capped before.
+- On a small benchmark one item is a large share. The stop-sign example has four items, so one flipped item is 25% and the pair is substantively unstable.
+- Of the 45 retest files under `experiments/results`, read with claims that show every other check, five get a lower verdict: four stop-sign files in which one or two of the four items flipped, and one pulmonology file. The other 40 get the verdict, the rationale and the report body they got in 0.17.13.
+- The cut-offs are `infereval.retest.FLIP_RATE_MODERATE` and `FLIP_RATE_UNSTABLE`. `KAPPA_STABLE`, `KAPPA_MODERATE`, `StabilityLevel` and `flip_rate_level` are defined beside them.
+- Unchanged: a pair with κ ≥ 0.8 and under 10% of items flipped is stable as before, and nothing changes in the verdict unless `test_retest_run` is marked True. When two pairs of a multi-interval file tie, the rationale still names the one at the longer interval.
+- `tests/unit/test_retest.py` and `test_report_retest_downgrade.py` cover the thresholds, the sentences, files written before this version and a bundled multi-interval file.
+
+### Docs
+
+- `docs/interpreting_metrics.md`, `docs/construct_validity.md`, `docs/glossary.md`, `docs/architecture.md` and `CLAUDE.md` describe both rules.
+
 ## [0.17.13] — 2026-12-27
 
 **No default changes. The coherence question form no longer gets four things silently wrong, `sweep` honours two options it ignored, `model -o` writes the file `report` reads, and the docs describe the verdict the code computes.** A patch release. Under the default `support` form every prompt sent and every evaluation written is as in 0.17.12, except that `sweep --no-strip-tex` now keeps the delimiters. `infereval report` changes for artifact files it could not read properly (a structure file with no `checks` list, or whose count disagrees with its list; a file that is not JSON; a file written for another evaluation) and for retest files that `infereval retest` did not write. A benchmark must now declare at least one bearer.

@@ -13,6 +13,8 @@ Covers:
 
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 
 from infereval.evaluation import (
@@ -583,3 +585,65 @@ class TestMultiIntervalRetestResult:
         assert "IntervalPair" in r.__all__
         assert "MultiIntervalRetestResult" in r.__all__
         assert "multi_interval_retest_result_to_dict" in r.__all__
+
+
+# ---- v0.17.14: the stability sentence takes the worse of κ and flip rate ---
+
+
+class TestStabilityVerdictReadsTheFlipRate:
+    def _result(self, kappa: float | None, n_disagreements: int, n_items: int = 20) -> Any:
+        from infereval.retest import RetestResult
+
+        return RetestResult(
+            schema_version="1.0",
+            framework_version="test",
+            benchmark_id="bench",
+            benchmark_hash=None,
+            run_a_id="a",
+            run_b_id="b",
+            n_items=n_items,
+            n_agreements=n_items - n_disagreements,
+            n_disagreements=n_disagreements,
+            test_retest_kappa=kappa,
+        )
+
+    def test_sentences_graded_on_kappa_are_unchanged(self) -> None:
+        assert self._result(1.0, 0).stability_verdict == (
+            "test-retest reliability is stable (κ = +1.000); verdict-flip rate 0.0%."
+        )
+        assert self._result(0.7, 3).stability_verdict == (
+            "test-retest reliability is moderately stable (κ = +0.700); "
+            "15.0% of items flipped between runs."
+        )
+        assert self._result(None, 1).stability_verdict.startswith(
+            "test-retest κ is undefined on this comparison"
+        )
+
+    def test_flip_rate_sets_the_level_when_it_is_worse(self) -> None:
+        assert self._result(1.0, 2).stability_verdict == (
+            "test-retest reliability is moderately stable (κ = +1.000); 10.0% of items "
+            "flipped between runs, which is at or above the 10% flip-rate threshold."
+        )
+        unstable = self._result(1.0, 5).stability_verdict
+        assert unstable.startswith(
+            "test-retest reliability is substantively unstable (κ = +1.000); 25.0% of items "
+            "flipped between runs, which is at or above the 20% flip-rate threshold"
+        )
+        assert unstable.endswith("to be interpreted as signal.")
+
+    def test_undefined_kappa_with_flips_states_the_level(self) -> None:
+        sentence = self._result(None, 10).stability_verdict
+        assert sentence.startswith(
+            "test-retest reliability is substantively unstable: κ is undefined on this comparison"
+        )
+        assert "50.0% of items flipped between runs" in sentence
+
+    def test_thresholds(self) -> None:
+        from infereval.retest import FLIP_RATE_MODERATE, FLIP_RATE_UNSTABLE, flip_rate_level
+
+        assert (FLIP_RATE_MODERATE, FLIP_RATE_UNSTABLE) == (0.10, 0.20)
+        assert flip_rate_level(0.0) == "stable"
+        assert flip_rate_level(0.0999) == "stable"
+        assert flip_rate_level(3 / 30) == "moderately stable"
+        assert flip_rate_level(0.1999) == "moderately stable"
+        assert flip_rate_level(6 / 30) == "substantively unstable"
